@@ -11,8 +11,11 @@ const maskCanvas = document.createElement('canvas'), maskCtx = maskCanvas.getCon
 let original = null, filename = 'cutout', tool = 'wand', preview = false, drawing = false, lastPoint = null, renderPending = false, loadId = 0;
 let strokeTool = null, healSource = null, healMask = null;
 let editVersion = 0, selectingPerson = false;
+let gif = null, gifMode = 'all', gifActions = [], exportingGif = false, gifModule;
+function getGifModule() { return gifModule ??= import('./vendor/gif-processing.mjs'); }
 const hints = { brush: 'Paint over areas you want to keep.', erase: 'Paint over areas you want to remove.', heal: 'Paint over small spots to blend them with nearby visible colors.' };
 function currentHint() {
+  if (gif) return 'Magic picker points are reapplied to every GIF frame. Preview shows the first frame.';
   if (tool !== 'wand') return hints[tool];
   return 'Click to toggle similar connected colors without crossing selection boundaries.';
 }
@@ -21,7 +24,8 @@ function message(text) { $('message').textContent = text; $('message').classList
 function maskData() { return maskCtx.getImageData(0, 0, canvas.width, canvas.height); }
 function updateHistoryButtons() { $('undo').disabled = !history.canUndo; $('redo').disabled = !history.canRedo; }
 function snapshot(kind) {
-  return { kind, data: kind === 'image' ? new ImageData(new Uint8ClampedArray(original.data), canvas.width, canvas.height) : maskData() };
+  return { kind, data: kind === 'image' ? new ImageData(new Uint8ClampedArray(original.data), canvas.width, canvas.height) : maskData(),
+    gifMode, gifActions: gifActions.slice() };
 }
 function saveHistory(kind = 'mask') {
   const entry = history.save(kind); editVersion++; updateHistoryButtons();
@@ -30,10 +34,12 @@ function saveHistory(kind = 'mask') {
 function applySnapshot(entry) {
   if (entry.kind === 'image') original = entry.data;
   else maskCtx.putImageData(entry.data, 0, 0);
+  gifMode = entry.gifMode; gifActions = entry.gifActions.slice();
 }
 const history = createHistory(snapshot, applySnapshot);
 function finishStroke() { drawing = false; lastPoint = null; strokeTool = null; healSource = null; healMask = null; }
 function setTool(next) {
+  if (gif && next !== 'wand') return;
   tool = next;
   document.querySelectorAll('.tool[data-tool]').forEach(button => { const active = button.dataset.tool === tool; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); });
   $('tolerance-control').hidden = tool !== 'wand'; $('size-control').hidden = tool === 'wand';
@@ -54,10 +60,10 @@ function render() {
     else if (!amount) { output.data[i] = Math.round(output.data[i] * .48); output.data[i + 1] = Math.round(output.data[i + 1] * .48); output.data[i + 2] = Math.round(output.data[i + 2] * .48); }
   }
   ctx.putImageData(output, 0, 0);
-  const showSticker = preview && $('sticker').checked && selected;
+  const showSticker = !gif && preview && $('sticker').checked && selected;
   renderStickerPreview(canvas, $('sticker-preview'), $('canvas-wrap'), output.data, showSticker ? stickerOptions() : null);
-  $('export').disabled = !selected;
-  $('clear').disabled = !selected;
+  $('export').disabled = (!gif && !selected) || exportingGif;
+  $('clear').disabled = !gif && !selected;
   $('selection-status').textContent = selected ? `${Math.round(selected / (canvas.width * canvas.height) * 100)}% SELECTED` : 'NOTHING SELECTED';
 }
 function scheduleRender() { if (!renderPending) { renderPending = true; requestAnimationFrame(render); } }
@@ -75,23 +81,43 @@ function stroke(from, to) {
 async function loadFile(file) {
   if (!file) return;
   const id = ++loadId;
-  if (!file.type.startsWith('image/')) { message('Please choose an image file.'); return; }
+  const isGif = file.type === 'image/gif' || /\.gif$/i.test(file.name);
+  if (!file.type.startsWith('image/') && !isGif) { message('Please choose an image file.'); return; }
   const url = URL.createObjectURL(file);
   try {
-    const image = new Image(); image.src = url; await image.decode();
+    let image, animation, firstFrame;
+    if (isGif) {
+      const codec = await getGifModule();
+      animation = codec.readGif(await file.arrayBuffer());
+      firstFrame = codec.gifFrames(animation).next().value;
+    } else {
+      image = new Image(); image.src = url; await image.decode();
+    }
     if (id !== loadId) return;
-    if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 12000000) { message('Please use an image smaller than 12 megapixels.'); return; }
+    const width = animation?.width ?? image.naturalWidth, height = animation?.height ?? image.naturalHeight;
+    if (!width || !height || width * height > 12000000) { message('Please use an image smaller than 12 megapixels.'); return; }
     finishStroke();
-    canvas.width = maskCanvas.width = image.naturalWidth; canvas.height = maskCanvas.height = image.naturalHeight;
-    ctx.drawImage(image, 0, 0); original = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    gif = animation ?? null; gifMode = 'all'; gifActions = [];
+    canvas.width = maskCanvas.width = width; canvas.height = maskCanvas.height = height;
+    if (gif) original = new ImageData(firstFrame.data, width, height);
+    else { ctx.drawImage(image, 0, 0); original = ctx.getImageData(0, 0, width, height); }
+    for (const button of document.querySelectorAll('.tool[data-tool]:not([data-tool="wand"])')) button.disabled = !!gif;
+    $('sticker').disabled = $('crop').disabled = !!gif;
+    $('sticker-control').hidden = !!gif || !$('sticker').checked;
+    $('gif-note').hidden = !gif;
+    $('export').innerHTML = gif ? '<span>↓</span> Export GIF' : '<span>↓</span> Export PNG';
+    if (gif) setTool('wand');
     maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height);
-    history.clear(); editVersion++; updateHistoryButtons(); preview = $('sticker').checked; $('preview').setAttribute('aria-pressed', String(preview)); $('preview').disabled = false; $('select-all').disabled = false; $('select-person').disabled = selectingPerson;
+    history.clear(); editVersion++; updateHistoryButtons(); preview = !gif && $('sticker').checked; $('preview').setAttribute('aria-pressed', String(preview)); $('preview').disabled = false; $('select-all').disabled = false; $('select-person').disabled = selectingPerson;
     filename = file.name.replace(/\.[^.]+$/, '') || 'cutout';
-    $('file-info').textContent = file.name; $('upload-label').textContent = 'Replace image'; $('editor-title').textContent = 'Your image'; $('dimensions').textContent = `${canvas.width} × ${canvas.height} px`;
+    $('file-info').textContent = file.name; $('upload-label').textContent = 'Replace image'; $('editor-title').textContent = gif ? 'GIF first frame' : 'Your image'; $('dimensions').textContent = `${canvas.width} × ${canvas.height} px${gif ? ` · ${gif.frames.length} frames` : ''}`;
     $('empty-state').hidden = true; $('canvas-wrap').hidden = false;
     $('hint').textContent = currentHint();
     render();
-  } catch { if (id === loadId) message('Could not open this image. Try a different file.'); }
+  } catch (error) {
+    console.error('Image load failed:', error);
+    if (id === loadId) message(error.message?.startsWith('GIF is too large') ? error.message : 'Could not open this image. Try a different file.');
+  }
   finally { URL.revokeObjectURL(url); $('file').value = ''; }
 }
 $('file').addEventListener('change', event => loadFile(event.target.files[0]));
@@ -113,9 +139,10 @@ $('select-person').addEventListener('click', async () => {
     if (!mask) { message('No person found. Try the selection brushes instead.'); return; }
     saveHistory();
     maskCtx.putImageData(mask, 0, 0);
+    if (gif) { gifMode = 'person'; gifActions = []; }
     preview = true; $('preview').setAttribute('aria-pressed', 'true');
     scheduleRender();
-    message('Person selected. Use the brushes to refine the edges.');
+    message(gif ? 'Person will be selected separately in each frame.' : 'Person selected. Use the brushes to refine the edges.');
   } catch (error) {
     console.error('Person selection failed:', error);
     message(error instanceof PersonModelLoadError
@@ -140,12 +167,16 @@ $('sticker-shadow').addEventListener('change', scheduleRender);
 canvas.addEventListener('pointerdown', event => {
   if (!original || drawing || event.button !== 0) return;
   event.preventDefault(); const position = point(event);
+  if (gif && !original.data[(Math.floor(position.y) * canvas.width + Math.floor(position.x)) * 4 + 3]) {
+    message('Choose a visible pixel in the first frame.'); return;
+  }
   const saved = saveHistory(tool === 'heal' ? 'image' : 'mask');
   if (tool === 'wand') {
     const mask = maskData();
     const region = selectRegion(original.data, canvas.width, canvas.height, position.x, position.y, Number($('tolerance').value), mask.data);
     const seedIndex = Math.floor(position.y) * canvas.width + Math.floor(position.x);
     toggleRegion(mask.data, region, seedIndex);
+    if (gif) gifActions.push({ x: Math.floor(position.x), y: Math.floor(position.y), tolerance: Number($('tolerance').value) });
     maskCtx.putImageData(mask, 0, 0); scheduleRender();
   } else {
     drawing = true; lastPoint = position; strokeTool = tool;
@@ -159,11 +190,37 @@ function undo() { if (!history.canUndo) return; finishStroke(); history.undo(); 
 function redo() { if (!history.canRedo) return; finishStroke(); history.redo(); editVersion++; updateHistoryButtons(); scheduleRender(); }
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
-$('select-all').addEventListener('click', () => { saveHistory(); maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height); scheduleRender(); });
-$('clear').addEventListener('click', () => { saveHistory(); maskCtx.clearRect(0, 0, canvas.width, canvas.height); scheduleRender(); });
+$('select-all').addEventListener('click', () => { saveHistory(); maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height); if (gif) { gifMode = 'all'; gifActions = []; } scheduleRender(); });
+$('clear').addEventListener('click', () => { saveHistory(); maskCtx.clearRect(0, 0, canvas.width, canvas.height); if (gif) { gifMode = 'empty'; gifActions = []; } scheduleRender(); });
 $('preview').addEventListener('click', () => { preview = !preview; $('preview').setAttribute('aria-pressed', String(preview)); render(); });
-$('export').addEventListener('click', () => {
+$('export').addEventListener('click', async () => {
   if (!original) return;
+  if (gif) {
+    if (exportingGif) return;
+    const animation = gif, version = editVersion, currentLoad = loadId, actions = gifActions.slice(), mode = gifMode, outputName = filename;
+    exportingGif = true; $('export').disabled = true;
+    try {
+      const codec = await getGifModule();
+      const result = await codec.encodeGif(animation, {
+        mode, actions, selectPerson,
+        shouldCancel: () => gif !== animation || editVersion !== version || loadId !== currentLoad,
+        onProgress: (frame, total) => { $('export').textContent = `Processing ${frame}/${total}`; }
+      });
+      const url = URL.createObjectURL(new Blob([result.bytes], { type: 'image/gif' })), link = document.createElement('a');
+      link.href = url; link.download = `${outputName}-cutout.gif`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      if (result.missed) message('Some picker points fell on transparent pixels; check the exported GIF.');
+      else message('Animated GIF exported.');
+    } catch (error) {
+      console.error('GIF export failed:', error);
+      message(error.message || 'Could not export this GIF.');
+    } finally {
+      exportingGif = false;
+      $('export').innerHTML = gif ? '<span>↓</span> Export GIF' : '<span>↓</span> Export PNG';
+      scheduleRender();
+    }
+    return;
+  }
   const output = createExportCanvas(original, maskData().data, {
     trim: $('crop').checked, sticker: $('sticker').checked ? stickerOptions() : null
   });

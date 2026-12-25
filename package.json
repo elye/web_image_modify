@@ -5,6 +5,11 @@
     "test": "node --test *.test.mjs"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "0.10.21"
+    "@mediapipe/tasks-vision": "0.10.21",
+    "gifenc": "1.0.3",
+    "gifuct-js": "2.1.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
   }
 }

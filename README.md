@@ -50,9 +50,15 @@ The Wrangler configuration deploys the files in `dist/` as the `cutout-studio` W
 
 Brush size is measured in image pixels. Existing image transparency is preserved.
 
+## Animated GIFs
+
+Upload a GIF and select its background with the **Magic picker**, or choose **Select person**. The first frame is shown for editing; on export, picker clicks are repeated at the same coordinates on every frame, and person detection is performed separately on each frame. Picker clicks can select the wrong area if a subject moves over a clicked point, and person detection may vary between frames. If no person is detected in a frame, export stops rather than silently removing it.
+
+**Export GIF** preserves the animation's frame timing and loop count. GIF supports only fully transparent or opaque pixels, so edges may be less smooth. Brush tools, sticker effects, and trimming are unavailable for GIFs; output retains the original canvas size. GIFs are limited to 12 megapixels per frame and 40 million pixels across all frames. Processing stays on your device.
+
 ## Code structure
 
-The editor and UI wiring live in `app.mjs`. Selection, healing, and sticker pixel operations have separate modules; `sticker-render.mjs` handles sticker preview and drawing, `image-export.mjs` prepares PNG output, and `history.mjs` manages undo and redo. Add new browser modules to the asset list in `build.mjs` for deployment.
+The editor and UI wiring live in `app.mjs`. Selection, healing, and sticker pixel operations have separate modules; `sticker-render.mjs` handles sticker preview and drawing, `image-export.mjs` prepares PNG output, `gif-processing.mjs` handles animated GIFs, and `history.mjs` manages undo and redo. The build bundles the GIF codecs locally. Add new browser modules to the asset list in `build.mjs` for deployment.
 
 Person selection uses the Apache-2.0-licensed [MediaPipe Tasks Vision](https://www.npmjs.com/package/@mediapipe/tasks-vision) runtime and [Selfie Segmenter model](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Square); see [MEDIAPIPE-LICENSE](MEDIAPIPE-LICENSE). Both are served by this site, not a third-party API.
 

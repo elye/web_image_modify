@@ -1,6 +1,7 @@
 import { copyFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const output = resolve(root, 'dist');
@@ -20,4 +21,9 @@ await Promise.all(runtime.map(async file => {
     await copyFile(source, destination);
   }));
 }));
+await Promise.all([root, output].map(directory => build({
+  entryPoints: [resolve(root, 'gif-processing.mjs')],
+  outfile: resolve(directory, 'vendor/gif-processing.mjs'),
+  bundle: true, format: 'esm', platform: 'browser', minify: true
+})));
 console.log(`Prepared ${assets.length + runtime.length} files in dist/ and the local segmentation runtime`);
