@@ -1,0 +1,39 @@
+# Operating system files
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+
+# Editor and temporary files
+*.swp
+*.swo
+*~
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+
+# Local environment configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# JavaScript dependencies, build output, and caches
+node_modules/
+dist/
+build/
+coverage/
+.cache/
+.nyc_output/
+*.log
+
+# Python local environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4f0">
+  <title>Cutout Studio — Make room for the good stuff</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Cutout Studio home"><span class="brand-mark">✳</span><span>cutout<span class="brand-light">studio</span><small>THE IMAGE TOOLKIT</small></span></a>
+    <div class="top-right"><span class="privacy"><span>●</span> Private by design</span><button class="button button-dark" id="export" disabled><span>↓</span> Export PNG</button></div>
+  </header>
+  <main>
+    <div class="intro"><div><div class="eyebrow"><span></span> YOUR CREATIVE WORKSPACE</div><h1>Make the cut<span>.</span></h1><p>Pick what you love. Leave the rest behind.</p></div><div class="intro-note"><span class="note-icon">✦</span><span>Made for the little details<br><strong>that make a big difference.</strong></span></div></div>
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="sidebar-heading"><span>01</span><div><h2>Start with an image</h2><p>Every great cutout starts here.</p></div></div>
+        <label class="upload-button" for="file"><span>＋</span> <span id="upload-label">Upload an image</span></label><input id="file" type="file" accept="image/*" hidden>
+        <p class="file-info" id="file-info">JPG, PNG, WebP &amp; more</p>
+        <div class="divider"></div>
+        <div class="sidebar-heading"><span>02</span><div><h2>Select your subject</h2><p>Choose a tool to get started.</p></div></div>
+        <div class="tools" role="group" aria-label="Selection tools">
+          <button class="tool active" data-tool="wand" aria-pressed="true"><span class="tool-icon">✧</span><span><strong>Magic picker</strong><small>Add or remove similar colors</small></span><span class="tool-key">1</span></button>
+          <button class="tool" data-tool="brush" aria-pressed="false"><span class="tool-icon">◉</span><span><strong>Keep brush</strong><small>Paint areas to keep</small></span><span class="tool-key">2</span></button>
+          <button class="tool" data-tool="erase" aria-pressed="false"><span class="tool-icon">◌</span><span><strong>Erase brush</strong><small>Remove from selection</small></span><span class="tool-key">3</span></button>
+        </div>
+        <div class="control" id="tolerance-control"><div><label for="tolerance">Color tolerance</label><output id="tolerance-value">32</output></div><input type="range" id="tolerance" min="0" max="150" value="32"><p>Higher values include more similar colors.</p></div>
+        <div class="control" id="size-control" hidden><div><label for="brush-size">Brush size</label><output id="size-value">30 px</output></div><input type="range" id="brush-size" min="2" max="150" value="30"><p>Paint directly on your image to refine.</p></div>
+        <div class="divider"></div>
+        <div class="sidebar-heading"><span>03</span><div><h2>Make it yours</h2><p>A little polish goes a long way.</p></div></div>
+        <label class="check-row"><input id="crop" type="checkbox" checked><span>Trim transparent edges</span></label>
+        <div class="sidebar-footer"><span>✳</span><p>Your images stay yours.<br><strong>Everything happens on your device.</strong></p></div>
+      </aside>
+      <section class="editor" aria-label="Image editor">
+        <div class="editor-bar"><div><span class="status-dot"></span><strong id="editor-title">Your canvas</strong><span class="editor-subtitle" id="dimensions">Ready when you are</span></div><div class="editor-actions"><button id="undo" disabled title="Undo (⌘/Ctrl + Z)" aria-label="Undo">↶ <span>Undo</span></button><button id="redo" disabled title="Redo (⇧ + ⌘/Ctrl + Z)" aria-label="Redo">↷ <span>Redo</span></button><button id="select-all" disabled title="Select all" aria-label="Select all">✓ <span>Select all</span></button><button id="clear" disabled title="Deselect all" aria-label="Deselect all">⌫ <span>Deselect all</span></button><span class="action-divider"></span><button id="preview" disabled aria-pressed="false" aria-label="Preview">◐ <span>Preview</span></button></div></div>
+        <div class="canvas-area" id="drop-area">
+          <div class="empty-state" id="empty-state"><div class="empty-art"><div class="art-shadow"></div><div class="art-card"><div class="art-sun"></div><div class="art-hill hill-one"></div><div class="art-hill hill-two"></div></div><div class="sparkle sparkle-one">✳</div><div class="sparkle sparkle-two">✦</div><div class="art-cursor">↖</div></div><h2>A little magic starts here.</h2><p>Drop an image here, or upload one to<br>create your first cutout.</p><label for="file" class="button button-dark empty-upload">＋ &nbsp; Choose an image</label><small>YOUR IMAGE NEVER LEAVES YOUR DEVICE</small></div>
+          <div class="canvas-wrap" id="canvas-wrap" hidden><canvas id="canvas" aria-label="Image selection canvas"></canvas></div>
+        </div>
+        <div class="editor-bottom"><div><span class="hint-star">✧</span> <span id="hint">Upload an image to get started</span></div><span id="selection-status">NO IMAGE LOADED</span></div>
+      </section>
+    </div>
+    <div class="below"><span>✳ &nbsp; A simpler way to make something stand out.</span><span>MADE FOR YOUR CREATIVE MOMENTS &nbsp; ↗</span></div>
+  </main>
+  <div id="message" role="status" aria-live="polite"></div>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>
