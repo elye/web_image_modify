@@ -1,5 +1,6 @@
 import { selectRegion, selectionBounds, toggleRegion } from './selection.mjs';
 import { healStroke } from './healing.mjs';
+import { makeSticker } from './sticker.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
@@ -46,6 +47,20 @@ function render() {
     else if (!amount) { output.data[i] = Math.round(output.data[i] * .48); output.data[i + 1] = Math.round(output.data[i + 1] * .48); output.data[i + 2] = Math.round(output.data[i + 2] * .48); }
   }
   ctx.putImageData(output, 0, 0);
+  const showSticker = preview && $('sticker').checked && selected;
+  const stickerCanvas = $('sticker-preview');
+  stickerCanvas.hidden = !showSticker;
+  canvas.classList.toggle('sticker-preview-active', Boolean(showSticker));
+  if (showSticker) {
+    const radius = Number($('sticker-size').value);
+    const sticker = makeSticker(output.data, canvas.width, canvas.height, radius);
+    stickerCanvas.width = sticker.width; stickerCanvas.height = sticker.height;
+    stickerCanvas.style.left = `${-radius / canvas.width * 100}%`;
+    stickerCanvas.style.top = `${-radius / canvas.height * 100}%`;
+    stickerCanvas.style.width = `${sticker.width / canvas.width * 100}%`;
+    stickerCanvas.style.height = `${sticker.height / canvas.height * 100}%`;
+    stickerCanvas.getContext('2d').putImageData(new ImageData(sticker.data, sticker.width, sticker.height), 0, 0);
+  }
   $('export').disabled = !selected;
   $('clear').disabled = !selected;
   $('selection-status').textContent = selected ? `${Math.round(selected / (canvas.width * canvas.height) * 100)}% SELECTED` : 'NOTHING SELECTED';
@@ -75,7 +90,7 @@ async function loadFile(file) {
     canvas.width = maskCanvas.width = image.naturalWidth; canvas.height = maskCanvas.height = image.naturalHeight;
     ctx.drawImage(image, 0, 0); original = ctx.getImageData(0, 0, canvas.width, canvas.height);
     maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height);
-    history = []; redoHistory = []; updateHistoryButtons(); preview = false; $('preview').setAttribute('aria-pressed', 'false'); $('preview').disabled = false; $('select-all').disabled = false;
+    history = []; redoHistory = []; updateHistoryButtons(); preview = $('sticker').checked; $('preview').setAttribute('aria-pressed', String(preview)); $('preview').disabled = false; $('select-all').disabled = false;
     filename = file.name.replace(/\.[^.]+$/, '') || 'cutout';
     $('file-info').textContent = file.name; $('upload-label').textContent = 'Replace image'; $('editor-title').textContent = 'Your image'; $('dimensions').textContent = `${canvas.width} × ${canvas.height} px`;
     $('empty-state').hidden = true; $('canvas-wrap').hidden = false;
@@ -92,6 +107,12 @@ drop.addEventListener('drop', event => loadFile(event.dataTransfer.files[0]));
 document.querySelectorAll('.tool').forEach(button => button.addEventListener('click', () => setTool(button.dataset.tool)));
 $('tolerance').addEventListener('input', event => $('tolerance-value').textContent = event.target.value);
 $('brush-size').addEventListener('input', event => $('size-value').textContent = `${event.target.value} px`);
+$('sticker').addEventListener('change', event => {
+  $('sticker-control').hidden = !event.target.checked;
+  if (event.target.checked && original) { preview = true; $('preview').setAttribute('aria-pressed', 'true'); }
+  scheduleRender();
+});
+$('sticker-size').addEventListener('input', event => { $('sticker-size-value').textContent = `${event.target.value} px`; scheduleRender(); });
 canvas.addEventListener('pointerdown', event => {
   if (!original || drawing || event.button !== 0) return;
   event.preventDefault(); const position = point(event);
@@ -127,6 +148,12 @@ $('export').addEventListener('click', () => {
   const full = document.createElement('canvas'); full.width = canvas.width; full.height = canvas.height; full.getContext('2d').putImageData(result, 0, 0);
   const output = document.createElement('canvas'); const box = $('crop').checked ? bounds : { x: 0, y: 0, width: canvas.width, height: canvas.height };
   output.width = box.width; output.height = box.height; output.getContext('2d').drawImage(full, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
+  if ($('sticker').checked) {
+    const pixels = output.getContext('2d').getImageData(0, 0, box.width, box.height);
+    const sticker = makeSticker(pixels.data, box.width, box.height, Number($('sticker-size').value));
+    output.width = sticker.width; output.height = sticker.height;
+    output.getContext('2d').putImageData(new ImageData(sticker.data, sticker.width, sticker.height), 0, 0);
+  }
   output.toBlob(blob => { if (!blob) { message('Unable to export this image.'); return; } const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = `${filename}-cutout.png`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000); }, 'image/png');
 });
 document.addEventListener('keydown', event => {

@@ -31,6 +31,8 @@
         <div class="control" id="size-control" hidden><div><label for="brush-size">Brush size</label><output id="size-value">30 px</output></div><input type="range" id="brush-size" min="2" max="150" value="30"><p>Brush size is measured in image pixels.</p></div>
         <div class="divider"></div>
         <div class="sidebar-heading"><span>03</span><div><h2>Make it yours</h2><p>A little polish goes a long way.</p></div></div>
+        <label class="check-row"><input id="sticker" type="checkbox"><span>Add sticker outline</span></label>
+        <div class="control" id="sticker-control" hidden><div><label for="sticker-size">Outline thickness</label><output id="sticker-size-value">12 px</output></div><input type="range" id="sticker-size" min="1" max="30" value="12"><p>White outline, measured in image pixels.</p></div>
         <label class="check-row"><input id="crop" type="checkbox" checked><span>Trim transparent edges</span></label>
         <div class="sidebar-footer"><span>✳</span><p>Your images stay yours.<br><strong>Everything happens on your device.</strong></p></div>
       </aside>
@@ -38,7 +40,7 @@
         <div class="editor-bar"><div><span class="status-dot"></span><strong id="editor-title">Your canvas</strong><span class="editor-subtitle" id="dimensions">Ready when you are</span></div><div class="editor-actions"><button id="undo" disabled title="Undo (⌘/Ctrl + Z)" aria-label="Undo">↶ <span>Undo</span></button><button id="redo" disabled title="Redo (⇧ + ⌘/Ctrl + Z)" aria-label="Redo">↷ <span>Redo</span></button><button id="select-all" disabled title="Select all" aria-label="Select all">✓ <span>Select all</span></button><button id="clear" disabled title="Deselect all" aria-label="Deselect all">⌫ <span>Deselect all</span></button><span class="action-divider"></span><button id="preview" disabled aria-pressed="false" aria-label="Preview">◐ <span>Preview</span></button></div></div>
         <div class="canvas-area" id="drop-area">
           <div class="empty-state" id="empty-state"><div class="empty-art"><div class="art-shadow"></div><div class="art-card"><div class="art-sun"></div><div class="art-hill hill-one"></div><div class="art-hill hill-two"></div></div><div class="sparkle sparkle-one">✳</div><div class="sparkle sparkle-two">✦</div><div class="art-cursor">↖</div></div><h2>A little magic starts here.</h2><p>Drop an image here, or upload one to<br>create your first cutout.</p><label for="file" class="button button-dark empty-upload">＋ &nbsp; Choose an image</label><small>YOUR IMAGE NEVER LEAVES YOUR DEVICE</small></div>
-          <div class="canvas-wrap" id="canvas-wrap" hidden><canvas id="canvas" aria-label="Image selection canvas"></canvas></div>
+          <div class="canvas-wrap" id="canvas-wrap" hidden><canvas id="canvas" aria-label="Image selection canvas"></canvas><canvas id="sticker-preview" aria-hidden="true" hidden></canvas></div>
         </div>
         <div class="editor-bottom"><div><span class="hint-star">✧</span> <span id="hint">Upload an image to get started</span></div><span id="selection-status">NO IMAGE LOADED</span></div>
       </section>

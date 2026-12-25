@@ -3,3 +3,4 @@
 
 
 @media(max-width:600px){.editor-actions button span{display:none}}
+.canvas-wrap{position:relative}#sticker-preview{position:absolute;max-width:none;max-height:none;pointer-events:none;cursor:inherit}#sticker-preview[hidden]{display:none}#canvas.sticker-preview-active{opacity:0}
