@@ -21,6 +21,19 @@ test('heals a small spot from surrounding colors while preserving alpha and excl
   assert.deepEqual(pixel(pixels, width, 0, 0), [20, 80, 200, 255]);
 });
 
+test('ignores transparent and deselected colors when sampling', () => {
+  const width = 15, height = 15;
+  const pixels = image(width, height, [20, 80, 200, 255]);
+  const mask = image(width, height, [0, 0, 0, 255]);
+  setPixel(pixels, width, 7, 7, [240, 10, 10, 255]);
+  setPixel(pixels, width, 2, 7, [255, 0, 0, 0]);
+  setPixel(pixels, width, 12, 7, [255, 0, 0, 255]);
+  setPixel(mask, width, 12, 7, [0, 0, 0, 0]);
+  const source = pixels.slice();
+  healStroke(pixels, source, mask, width, height, { x: 7.5, y: 7.5 }, { x: 7.5, y: 7.5 }, 8);
+  assert.deepEqual(pixel(pixels, width, 7, 7), [20, 80, 200, 255]);
+});
+
 test('does not paint when no surrounding visible selected colors exist', () => {
   const width = 7, height = 7;
   const pixels = image(width, height, [100, 20, 30, 255]);
