@@ -25,9 +25,10 @@
           <button class="tool active" data-tool="wand" aria-pressed="true"><span class="tool-icon">✧</span><span><strong>Magic picker</strong><small>Add or remove similar colors</small></span><span class="tool-key">1</span></button>
           <button class="tool" data-tool="brush" aria-pressed="false"><span class="tool-icon">◉</span><span><strong>Keep brush</strong><small>Paint areas to keep</small></span><span class="tool-key">2</span></button>
           <button class="tool" data-tool="erase" aria-pressed="false"><span class="tool-icon">◌</span><span><strong>Erase brush</strong><small>Remove from selection</small></span><span class="tool-key">3</span></button>
+          <button class="tool" data-tool="heal" aria-pressed="false"><span class="tool-icon">✺</span><span><strong>Heal brush</strong><small>Blend with nearby colors</small></span><span class="tool-key">4</span></button>
         </div>
         <div class="control" id="tolerance-control"><div><label for="tolerance">Color tolerance</label><output id="tolerance-value">32</output></div><input type="range" id="tolerance" min="0" max="150" value="32"><p>Higher values include more similar colors.</p></div>
-        <div class="control" id="size-control" hidden><div><label for="brush-size">Brush size</label><output id="size-value">30 px</output></div><input type="range" id="brush-size" min="2" max="150" value="30"><p>Paint directly on your image to refine.</p></div>
+        <div class="control" id="size-control" hidden><div><label for="brush-size">Brush size</label><output id="size-value">30 px</output></div><input type="range" id="brush-size" min="2" max="150" value="30"><p>Brush size is measured in image pixels.</p></div>
         <div class="divider"></div>
         <div class="sidebar-heading"><span>03</span><div><h2>Make it yours</h2><p>A little polish goes a long way.</p></div></div>
         <label class="check-row"><input id="crop" type="checkbox" checked><span>Trim transparent edges</span></label>

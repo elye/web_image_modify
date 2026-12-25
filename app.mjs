@@ -1,10 +1,12 @@
 import { selectRegion, selectionBounds, toggleRegion } from './selection.mjs';
+import { healStroke } from './healing.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
 const maskCanvas = document.createElement('canvas'), maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
 let original = null, filename = 'cutout', tool = 'wand', history = [], redoHistory = [], preview = false, drawing = false, lastPoint = null, renderPending = false, loadId = 0;
-const hints = { brush: 'Paint over areas you want to keep.', erase: 'Paint over areas you want to remove.' };
+let strokeTool = null, healSource = null, healMask = null;
+const hints = { brush: 'Paint over areas you want to keep.', erase: 'Paint over areas you want to remove.', heal: 'Paint over small spots to blend them with nearby visible colors.' };
 function currentHint() {
   if (tool !== 'wand') return hints[tool];
   return 'Click to toggle similar connected colors without crossing selection boundaries.';
@@ -13,7 +15,19 @@ let messageTimer;
 function message(text) { $('message').textContent = text; $('message').classList.add('visible'); clearTimeout(messageTimer); messageTimer = setTimeout(() => $('message').classList.remove('visible'), 3500); }
 function maskData() { return maskCtx.getImageData(0, 0, canvas.width, canvas.height); }
 function updateHistoryButtons() { $('undo').disabled = !history.length; $('redo').disabled = !redoHistory.length; }
-function saveHistory() { history.push(maskData()); if (history.length > 8) history.shift(); redoHistory = []; updateHistoryButtons(); }
+function snapshot(kind) {
+  return { kind, data: kind === 'image' ? new ImageData(new Uint8ClampedArray(original.data), canvas.width, canvas.height) : maskData() };
+}
+function saveHistory(kind = 'mask') {
+  const entry = snapshot(kind);
+  history.push(entry); if (history.length > 8) history.shift(); redoHistory = []; updateHistoryButtons();
+  return entry;
+}
+function applySnapshot(entry) {
+  if (entry.kind === 'image') original = entry.data;
+  else maskCtx.putImageData(entry.data, 0, 0);
+}
+function finishStroke() { drawing = false; lastPoint = null; strokeTool = null; healSource = null; healMask = null; }
 function setTool(next) {
   tool = next;
   document.querySelectorAll('.tool').forEach(button => { const active = button.dataset.tool === tool; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); });
@@ -39,7 +53,11 @@ function render() {
 function scheduleRender() { if (!renderPending) { renderPending = true; requestAnimationFrame(render); } }
 function point(event) { const rect = canvas.getBoundingClientRect(); return { x: Math.max(0, Math.min(canvas.width - 1, (event.clientX - rect.left) * canvas.width / rect.width)), y: Math.max(0, Math.min(canvas.height - 1, (event.clientY - rect.top) * canvas.height / rect.height)) }; }
 function stroke(from, to) {
-  maskCtx.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over';
+  if (strokeTool === 'heal') {
+    healStroke(original.data, healSource, healMask, canvas.width, canvas.height, from, to, Number($('brush-size').value));
+    scheduleRender(); return;
+  }
+  maskCtx.globalCompositeOperation = strokeTool === 'erase' ? 'destination-out' : 'source-over';
   maskCtx.strokeStyle = '#fff'; maskCtx.lineWidth = Number($('brush-size').value); maskCtx.lineCap = 'round'; maskCtx.lineJoin = 'round';
   maskCtx.beginPath(); maskCtx.moveTo(from.x, from.y); maskCtx.lineTo(to.x, to.y); maskCtx.stroke();
   maskCtx.globalCompositeOperation = 'source-over'; scheduleRender();
@@ -53,6 +71,7 @@ async function loadFile(file) {
     const image = new Image(); image.src = url; await image.decode();
     if (id !== loadId) return;
     if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 12000000) { message('Please use an image smaller than 12 megapixels.'); return; }
+    finishStroke();
     canvas.width = maskCanvas.width = image.naturalWidth; canvas.height = maskCanvas.height = image.naturalHeight;
     ctx.drawImage(image, 0, 0); original = ctx.getImageData(0, 0, canvas.width, canvas.height);
     maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height);
@@ -74,21 +93,25 @@ document.querySelectorAll('.tool').forEach(button => button.addEventListener('cl
 $('tolerance').addEventListener('input', event => $('tolerance-value').textContent = event.target.value);
 $('brush-size').addEventListener('input', event => $('size-value').textContent = `${event.target.value} px`);
 canvas.addEventListener('pointerdown', event => {
-  if (!original || event.button !== 0) return;
+  if (!original || drawing || event.button !== 0) return;
   event.preventDefault(); const position = point(event);
-  saveHistory();
+  const saved = saveHistory(tool === 'heal' ? 'image' : 'mask');
   if (tool === 'wand') {
     const mask = maskData();
     const region = selectRegion(original.data, canvas.width, canvas.height, position.x, position.y, Number($('tolerance').value), mask.data);
     const seedIndex = Math.floor(position.y) * canvas.width + Math.floor(position.x);
     toggleRegion(mask.data, region, seedIndex);
     maskCtx.putImageData(mask, 0, 0); scheduleRender();
-  } else { drawing = true; lastPoint = position; canvas.setPointerCapture(event.pointerId); stroke(position, position); }
+  } else {
+    drawing = true; lastPoint = position; strokeTool = tool;
+    if (strokeTool === 'heal') { healSource = saved.data.data; healMask = maskData().data; }
+    canvas.setPointerCapture(event.pointerId); stroke(position, position);
+  }
 });
 canvas.addEventListener('pointermove', event => { if (drawing) { const next = point(event); stroke(lastPoint, next); lastPoint = next; } });
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, () => { drawing = false; lastPoint = null; });
-function undo() { if (!history.length) return; redoHistory.push(maskData()); maskCtx.putImageData(history.pop(), 0, 0); updateHistoryButtons(); scheduleRender(); }
-function redo() { if (!redoHistory.length) return; history.push(maskData()); maskCtx.putImageData(redoHistory.pop(), 0, 0); updateHistoryButtons(); scheduleRender(); }
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, finishStroke);
+function undo() { if (!history.length) return; finishStroke(); const entry = history.pop(); redoHistory.push(snapshot(entry.kind)); applySnapshot(entry); updateHistoryButtons(); scheduleRender(); }
+function redo() { if (!redoHistory.length) return; finishStroke(); const entry = redoHistory.pop(); history.push(snapshot(entry.kind)); applySnapshot(entry); updateHistoryButtons(); scheduleRender(); }
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('select-all').addEventListener('click', () => { saveHistory(); maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height); scheduleRender(); });
@@ -114,5 +137,5 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.target.matches('input, select')) return;
-  if (event.key === '1') setTool('wand'); else if (event.key === '2') setTool('brush'); else if (event.key === '3') setTool('erase');
+  if (event.key === '1') setTool('wand'); else if (event.key === '2') setTool('brush'); else if (event.key === '3') setTool('erase'); else if (event.key === '4') setTool('heal');
 });
