@@ -39,6 +39,27 @@ test('preserves non-looping GIFs and does not retain previous-frame pixels', asy
   assert.equal(frames[1].data[7], 0);
 });
 
+test('applies frame-specific picker and select-all edits after the GIF-wide selection', async () => {
+  const result = await encodeGif(animation(), options({
+    actions: [{ x: 0, y: 0, tolerance: 0 }],
+    frameActions: {
+      0: [{ type: 'wand', x: 2, y: 0, tolerance: 0, selected: false }],
+      1: [{ type: 'fill', selected: true }]
+    }
+  }));
+  const frames = [...gifFrames(readGif(result.bytes.buffer))];
+  assert.deepEqual(frames.map(frame => [frame.data[3], frame.data[7], frame.data[11]]), [[0, 255, 0], [255, 255, 255]]);
+});
+
+test('frame-only picker removals do not reverse when an all-frame edit already removed the region', async () => {
+  const result = await encodeGif(animation(), options({
+    actions: [{ x: 0, y: 0, tolerance: 0 }],
+    frameActions: { 1: [{ type: 'wand', x: 1, y: 0, tolerance: 0, selected: false }] }
+  }));
+  const frames = [...gifFrames(readGif(result.bytes.buffer))];
+  assert.deepEqual([frames[1].data[3], frames[1].data[7], frames[1].data[11]], [0, 0, 255]);
+});
+
 test('composites partial frames and restores the previous canvas for disposal 3', () => {
   const gif = animation();
   const second = gif.frames[1];
@@ -82,6 +103,33 @@ test('encodes a separately detected person in each frame', async () => {
     assert.equal(calls, 2);
     assert.deepEqual([...gifFrames(readGif(result.bytes.buffer))].map(frame => [frame.data[3], frame.data[7], frame.data[11]]),
       [[0, 255, 0], [0, 0, 255]]);
+  } finally { globalThis.ImageData = previous; }
+});
+
+test('allows an explicit frame selection to recover a missing person detection', async () => {
+  const previous = globalThis.ImageData;
+  globalThis.ImageData = class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
+  try {
+    let calls = 0;
+    const result = await encodeGif(animation(), options({
+      mode: 'person',
+      selectPerson: image => ++calls === 1 ? { data: new Uint8ClampedArray(image.data.length).fill(255) } : null,
+      frameActions: { 1: [{ type: 'fill', selected: true }] }
+    }));
+    assert.deepEqual([...gifFrames(readGif(result.bytes.buffer))][1].data.filter((_, i) => i % 4 === 3),
+      new Uint8ClampedArray([255, 255, 255]));
+  } finally { globalThis.ImageData = previous; }
+});
+
+test('rejects a missing person when frame edits still produce a transparent frame', async () => {
+  const previous = globalThis.ImageData;
+  globalThis.ImageData = class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
+  try {
+    await assert.rejects(encodeGif(animation(), options({
+      mode: 'person',
+      selectPerson: () => null,
+      frameActions: { 0: [{ type: 'fill', selected: false }] }
+    })), /No person found in frame 1/);
   } finally { globalThis.ImageData = previous; }
 });
 

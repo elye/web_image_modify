@@ -39,11 +39,20 @@
           <label class="check-row"><input id="sticker-shadow" type="checkbox"><span>Add drop shadow</span></label>
         </div>
         <label class="check-row"><input id="crop" type="checkbox" checked><span>Trim transparent edges</span></label>
-        <p class="file-info" id="gif-note" hidden>GIFs use the first frame for editing. Picker points or person detection are applied to every frame on export. Brushes, stickers, and trimming are unavailable for GIFs.</p>
+        <p class="file-info" id="gif-note" hidden>All-frame edits are applied first. Frame-only edits refine that result. Healing, stickers, and trimming are unavailable for GIFs.</p>
         <div class="sidebar-footer"><span>✳</span><p>Your images stay yours.<br><strong>Everything happens on your device.</strong></p></div>
       </aside>
       <section class="editor" aria-label="Image editor">
         <div class="editor-bar"><div><span class="status-dot"></span><strong id="editor-title">Your canvas</strong><span class="editor-subtitle" id="dimensions">Ready when you are</span></div><div class="editor-actions"><button id="undo" disabled title="Undo (⌘/Ctrl + Z)" aria-label="Undo">↶ <span>Undo</span></button><button id="redo" disabled title="Redo (⇧ + ⌘/Ctrl + Z)" aria-label="Redo">↷ <span>Redo</span></button><button id="select-all" disabled title="Select all" aria-label="Select all">✓ <span>Select all</span></button><button id="clear" disabled title="Deselect all" aria-label="Deselect all">⌫ <span>Deselect all</span></button><span class="action-divider"></span><button id="preview" disabled aria-pressed="false" aria-label="Preview">◐ <span>Preview</span></button></div></div>
+        <div class="gif-controls" id="gif-controls" hidden>
+          <div class="gif-navigation" role="group" aria-label="GIF frame navigation">
+            <button type="button" id="gif-previous" aria-label="Previous frame">‹</button>
+            <label for="gif-frame">Frame</label><input id="gif-frame" type="number" min="1" value="1"><span id="gif-frame-total"></span>
+            <button type="button" id="gif-next" aria-label="Next frame">›</button>
+          </div>
+          <label for="gif-scope">Edit</label>
+          <select id="gif-scope"><option value="all">All frames</option><option value="frame">This frame only</option></select>
+        </div>
         <div class="canvas-area" id="drop-area">
           <div class="empty-state" id="empty-state"><div class="empty-art"><div class="art-shadow"></div><div class="art-card"><div class="art-sun"></div><div class="art-hill hill-one"></div><div class="art-hill hill-two"></div></div><div class="sparkle sparkle-one">✳</div><div class="sparkle sparkle-two">✦</div><div class="art-cursor">↖</div></div><h2>A little magic starts here.</h2><p>Drop an image here, or upload one to<br>create your first cutout.</p><label for="file" class="button button-dark empty-upload">＋ &nbsp; Choose an image</label><small>YOUR IMAGE NEVER LEAVES YOUR DEVICE</small></div>
           <div class="canvas-wrap" id="canvas-wrap" hidden><canvas id="canvas" aria-label="Image selection canvas"></canvas><canvas id="sticker-preview" aria-hidden="true" hidden></canvas></div>

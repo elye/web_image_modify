@@ -1,6 +1,7 @@
 import gifuct from 'gifuct-js';
 import gifenc from 'gifenc';
 import { selectRegion, toggleRegion } from './selection.mjs';
+import { drawMaskStroke } from './mask-brush.mjs';
 
 const { parseGIF, decompressFrame } = gifuct;
 const { GIFEncoder, quantize, applyPalette } = gifenc;
@@ -66,7 +67,45 @@ export function applyGifSelections(pixels, width, height, mask, actions) {
   return missed;
 }
 
-export async function encodeGif(gif, { mode, actions, selectPerson, onProgress, shouldCancel }) {
+export async function createGifMask(frame, { mode, actions, frameActions = [], selectPerson }) {
+  const { data, width, height } = frame;
+  let mask, personMissing = false;
+  if (mode === 'person') {
+    const result = await selectPerson(new ImageData(data, width, height));
+    personMissing = !result;
+    mask = result ? new Uint8ClampedArray(result.data) : new Uint8ClampedArray(data.length);
+  } else {
+    mask = new Uint8ClampedArray(data.length);
+    if (mode !== 'empty') for (let i = 3; i < mask.length; i += 4) mask[i] = 255;
+  }
+  const missed = applyGifSelections(data, width, height, mask, actions);
+  let canvas, ctx;
+  for (const action of frameActions) {
+    if (action.type === 'wand') {
+      const selected = !!mask[(action.y * width + action.x) * 4 + 3];
+      if (action.selected !== selected) {
+        applyGifSelections(data, width, height, mask, [action]);
+      }
+    } else if (action.type === 'fill') {
+      for (let i = 3; i < mask.length; i += 4) mask[i] = action.selected ? 255 : 0;
+    } else if (action.type === 'stroke') {
+      if (!canvas) {
+        canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+        ctx = canvas.getContext('2d', { willReadFrequently: true });
+      }
+      ctx.putImageData(new ImageData(mask, width, height), 0, 0);
+      let previous = action.points[0];
+      for (const point of action.points) {
+        drawMaskStroke(ctx, action.tool, action.size, previous, point);
+        previous = point;
+      }
+      mask = ctx.getImageData(0, 0, width, height).data;
+    }
+  }
+  return { mask, missed, personMissing };
+}
+
+export async function encodeGif(gif, { mode, actions, frameActions = {}, selectPerson, onProgress, shouldCancel }) {
   const encoder = GIFEncoder();
   let missed = 0, number = 0;
   for (const frame of gifFrames(gif)) {
@@ -74,16 +113,13 @@ export async function encodeGif(gif, { mode, actions, selectPerson, onProgress, 
     number++;
     onProgress(number, gif.frames.length);
     await new Promise(resolve => setTimeout(resolve, 0));
-    let mask;
-    if (mode === 'person') {
-      mask = await selectPerson(new ImageData(frame.data, frame.width, frame.height));
-      if (!mask) throw new Error(`No person found in frame ${number}. GIF was not exported.`);
-      mask = mask.data;
-    } else {
-      mask = new Uint8ClampedArray(frame.data.length);
-      if (mode !== 'empty') for (let i = 3; i < mask.length; i += 4) mask[i] = 255;
+    const edits = frameActions[number - 1] || [];
+    const selection = await createGifMask(frame, { mode, actions, frameActions: edits, selectPerson });
+    const { mask, personMissing } = selection;
+    if (personMissing && (!edits.length || !mask.some((alpha, i) => i % 4 === 3 && alpha * frame.data[i] / 255 >= 128))) {
+      throw new Error(`No person found in frame ${number}. Refine this frame before exporting.`);
     }
-    missed += applyGifSelections(frame.data, frame.width, frame.height, mask, actions);
+    missed += selection.missed;
     for (let i = 3; i < frame.data.length; i += 4) frame.data[i] = frame.data[i] * mask[i] / 255 >= 128 ? 255 : 0;
     const palette = quantize(frame.data, 255);
     if (!palette.length) palette.push([0, 0, 0]);

@@ -4,6 +4,7 @@ import { renderStickerPreview } from './sticker-render.mjs';
 import { createExportCanvas, downloadPng } from './image-export.mjs';
 import { createHistory } from './history.mjs';
 import { PersonModelLoadError, selectPerson } from './person-selection.mjs';
+import { drawMaskStroke } from './mask-brush.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
@@ -12,18 +13,22 @@ let original = null, filename = 'cutout', tool = 'wand', preview = false, drawin
 let strokeTool = null, healSource = null, healMask = null;
 let editVersion = 0, selectingPerson = false;
 let gif = null, gifMode = 'all', gifActions = [], exportingGif = false, gifModule;
+let gifFrame = 0, gifFrameImage = null, gifFrameActions = {}, gifScope = 'all', gifRefreshing = false, gifFrameValid = true, gifRequest = 0, strokeSize = 0;
 function getGifModule() { return gifModule ??= import('./vendor/gif-processing.mjs'); }
 const hints = { brush: 'Paint over areas you want to keep.', erase: 'Paint over areas you want to remove.', heal: 'Paint over small spots to blend them with nearby visible colors.' };
 function currentHint() {
-  if (gif) return 'Magic picker points are reapplied to every GIF frame. Preview shows the first frame.';
+  if (gif) return gifScope === 'all'
+    ? 'All-frame preview excludes frame-only edits. Picker points apply to every frame.'
+    : 'Edit this frame only. Changes are applied after all-frame edits.';
   if (tool !== 'wand') return hints[tool];
   return 'Click to toggle similar connected colors without crossing selection boundaries.';
 }
 let messageTimer;
 function message(text) { $('message').textContent = text; $('message').classList.add('visible'); clearTimeout(messageTimer); messageTimer = setTimeout(() => $('message').classList.remove('visible'), 3500); }
 function maskData() { return maskCtx.getImageData(0, 0, canvas.width, canvas.height); }
-function updateHistoryButtons() { $('undo').disabled = !history.canUndo; $('redo').disabled = !history.canRedo; }
+function updateHistoryButtons() { const busy = gifRefreshing || (!!gif && selectingPerson); $('undo').disabled = busy || !history.canUndo; $('redo').disabled = busy || !history.canRedo; }
 function snapshot(kind) {
+  if (gif) return { kind, gifMode, gifActions, gifFrameActions };
   return { kind, data: kind === 'image' ? new ImageData(new Uint8ClampedArray(original.data), canvas.width, canvas.height) : maskData(),
     gifMode, gifActions: gifActions.slice() };
 }
@@ -32,6 +37,10 @@ function saveHistory(kind = 'mask') {
   return entry;
 }
 function applySnapshot(entry) {
+  if (gif) {
+    gifMode = entry.gifMode; gifActions = entry.gifActions; gifFrameActions = entry.gifFrameActions;
+    return;
+  }
   if (entry.kind === 'image') original = entry.data;
   else maskCtx.putImageData(entry.data, 0, 0);
   gifMode = entry.gifMode; gifActions = entry.gifActions.slice();
@@ -39,7 +48,7 @@ function applySnapshot(entry) {
 const history = createHistory(snapshot, applySnapshot);
 function finishStroke() { drawing = false; lastPoint = null; strokeTool = null; healSource = null; healMask = null; }
 function setTool(next) {
-  if (gif && next !== 'wand') return;
+  if (gif && (!gifFrameValid || next === 'heal' || (gifScope === 'all' && next !== 'wand'))) return;
   tool = next;
   document.querySelectorAll('.tool[data-tool]').forEach(button => { const active = button.dataset.tool === tool; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); });
   $('tolerance-control').hidden = tool !== 'wand'; $('size-control').hidden = tool === 'wand';
@@ -62,8 +71,9 @@ function render() {
   ctx.putImageData(output, 0, 0);
   const showSticker = !gif && preview && $('sticker').checked && selected;
   renderStickerPreview(canvas, $('sticker-preview'), $('canvas-wrap'), output.data, showSticker ? stickerOptions() : null);
-  $('export').disabled = (!gif && !selected) || exportingGif;
-  $('clear').disabled = !gif && !selected;
+  const busy = gifRefreshing || (!!gif && (selectingPerson || !gifFrameValid));
+  $('export').disabled = (!gif && !selected) || exportingGif || busy;
+  $('clear').disabled = busy || (!gif && !selected);
   $('selection-status').textContent = selected ? `${Math.round(selected / (canvas.width * canvas.height) * 100)}% SELECTED` : 'NOTHING SELECTED';
 }
 function scheduleRender() { if (!renderPending) { renderPending = true; requestAnimationFrame(render); } }
@@ -73,10 +83,72 @@ function stroke(from, to) {
     healStroke(original.data, healSource, healMask, canvas.width, canvas.height, from, to, Number($('brush-size').value));
     scheduleRender(); return;
   }
-  maskCtx.globalCompositeOperation = strokeTool === 'erase' ? 'destination-out' : 'source-over';
-  maskCtx.strokeStyle = '#fff'; maskCtx.lineWidth = Number($('brush-size').value); maskCtx.lineCap = 'round'; maskCtx.lineJoin = 'round';
-  maskCtx.beginPath(); maskCtx.moveTo(from.x, from.y); maskCtx.lineTo(to.x, to.y); maskCtx.stroke();
-  maskCtx.globalCompositeOperation = 'source-over'; scheduleRender();
+  drawMaskStroke(maskCtx, strokeTool, gif ? strokeSize : Number($('brush-size').value), from, to);
+  scheduleRender();
+}
+function addFrameAction(action) {
+  gifFrameActions = { ...gifFrameActions, [gifFrame]: [...(gifFrameActions[gifFrame] || []), action] };
+}
+function updateGifControls() {
+  const busy = gifRefreshing || selectingPerson;
+  const editingDisabled = busy || !gifFrameValid;
+  $('gif-controls').hidden = !gif;
+  if (!gif) return;
+  $('gif-frame').value = String(gifFrame + 1);
+  $('gif-frame').max = String(gif.frames.length);
+  $('gif-frame-total').textContent = `of ${gif.frames.length}`;
+  $('gif-scope').value = gifScope;
+  $('gif-frame').disabled = $('gif-scope').disabled = busy;
+  $('gif-previous').disabled = busy || gifFrame === 0;
+  $('gif-next').disabled = busy || gifFrame === gif.frames.length - 1;
+  $('select-person').disabled = editingDisabled || gifScope !== 'all';
+  $('select-all').disabled = $('preview').disabled = editingDisabled;
+  $('clear').disabled = editingDisabled;
+  document.querySelectorAll('.tool[data-tool]').forEach(button => {
+    button.disabled = editingDisabled || button.dataset.tool === 'heal' || (gifScope === 'all' && button.dataset.tool !== 'wand');
+  });
+  $('export').disabled = editingDisabled || exportingGif;
+  updateHistoryButtons();
+}
+async function showGifFrame(index, scope = gifScope) {
+  if (!gif || gifRefreshing || selectingPerson) return;
+  finishStroke();
+  const animation = gif, request = ++gifRequest, version = editVersion, currentLoad = loadId;
+  gifRefreshing = true; gifFrameValid = false; updateGifControls();
+  $('hint').textContent = `Loading frame ${index + 1}...`;
+  try {
+    const codec = await getGifModule();
+    let frame = index === gifFrame ? gifFrameImage : null;
+    if (!frame) {
+      let n = 0;
+      for (const candidate of codec.gifFrames(animation)) {
+        if (request !== gifRequest || loadId !== currentLoad) return;
+        if (n++ === index) { frame = candidate; break; }
+        if (n % 10 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    }
+    if (!frame) throw new Error('Could not find this GIF frame.');
+    const selection = await codec.createGifMask(frame, {
+      mode: gifMode, actions: gifActions, frameActions: scope === 'frame' ? gifFrameActions[index] || [] : [], selectPerson
+    });
+    if (request !== gifRequest || gif !== animation || loadId !== currentLoad || version !== editVersion) return;
+    gifFrame = index; gifFrameImage = frame; gifScope = scope;
+    gifFrameValid = true;
+    original = new ImageData(frame.data, frame.width, frame.height);
+    maskCtx.putImageData(new ImageData(selection.mask, frame.width, frame.height), 0, 0);
+    if (gifScope === 'all' && tool !== 'wand') setTool('wand');
+    $('hint').textContent = currentHint();
+    if (selection.personMissing) message(`No person found in frame ${index + 1}. Use frame-only tools to select what to keep.`);
+    render();
+  } catch (error) {
+    console.error('GIF frame loading failed:', error);
+    if (request === gifRequest && loadId === currentLoad) message(error.message || 'Could not load this GIF frame.');
+  } finally {
+    if (request === gifRequest) {
+      gifRefreshing = false; updateGifControls();
+      $('hint').textContent = gifFrameValid ? currentHint() : 'Could not load the frame. Choose a frame to retry.';
+    }
+  }
 }
 async function loadFile(file) {
   if (!file) return;
@@ -97,11 +169,13 @@ async function loadFile(file) {
     const width = animation?.width ?? image.naturalWidth, height = animation?.height ?? image.naturalHeight;
     if (!width || !height || width * height > 12000000) { message('Please use an image smaller than 12 megapixels.'); return; }
     finishStroke();
+    gifRequest++; gifRefreshing = false; gifFrameValid = true;
     gif = animation ?? null; gifMode = 'all'; gifActions = [];
+    gifFrame = 0; gifFrameImage = firstFrame ?? null; gifFrameActions = {}; gifScope = 'all';
     canvas.width = maskCanvas.width = width; canvas.height = maskCanvas.height = height;
     if (gif) original = new ImageData(firstFrame.data, width, height);
     else { ctx.drawImage(image, 0, 0); original = ctx.getImageData(0, 0, width, height); }
-    for (const button of document.querySelectorAll('.tool[data-tool]:not([data-tool="wand"])')) button.disabled = !!gif;
+    for (const button of document.querySelectorAll('.tool[data-tool]')) button.disabled = !!gif && button.dataset.tool !== 'wand';
     $('sticker').disabled = $('crop').disabled = !!gif;
     $('sticker-control').hidden = !!gif || !$('sticker').checked;
     $('gif-note').hidden = !gif;
@@ -110,9 +184,9 @@ async function loadFile(file) {
     maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height);
     history.clear(); editVersion++; updateHistoryButtons(); preview = !gif && $('sticker').checked; $('preview').setAttribute('aria-pressed', String(preview)); $('preview').disabled = false; $('select-all').disabled = false; $('select-person').disabled = selectingPerson;
     filename = file.name.replace(/\.[^.]+$/, '') || 'cutout';
-    $('file-info').textContent = file.name; $('upload-label').textContent = 'Replace image'; $('editor-title').textContent = gif ? 'GIF first frame' : 'Your image'; $('dimensions').textContent = `${canvas.width} × ${canvas.height} px${gif ? ` · ${gif.frames.length} frames` : ''}`;
+    $('file-info').textContent = file.name; $('upload-label').textContent = 'Replace image'; $('editor-title').textContent = gif ? 'Your GIF' : 'Your image'; $('dimensions').textContent = `${canvas.width} × ${canvas.height} px${gif ? ` · ${gif.frames.length} frames` : ''}`;
     $('empty-state').hidden = true; $('canvas-wrap').hidden = false;
-    $('hint').textContent = currentHint();
+    $('hint').textContent = currentHint(); updateGifControls();
     render();
   } catch (error) {
     console.error('Image load failed:', error);
@@ -126,17 +200,31 @@ for (const eventName of ['dragenter', 'dragover']) drop.addEventListener(eventNa
 for (const eventName of ['dragleave', 'drop']) drop.addEventListener(eventName, event => { event.preventDefault(); drop.classList.remove('dragging'); });
 drop.addEventListener('drop', event => loadFile(event.dataTransfer.files[0]));
 document.querySelectorAll('.tool[data-tool]').forEach(button => button.addEventListener('click', () => setTool(button.dataset.tool)));
+$('gif-previous').addEventListener('click', () => showGifFrame(gifFrame - 1, 'frame'));
+$('gif-next').addEventListener('click', () => showGifFrame(gifFrame + 1, 'frame'));
+$('gif-frame').addEventListener('change', event => {
+  const number = Number(event.target.value);
+  if (!Number.isInteger(number) || number < 1 || number > gif.frames.length) {
+    message(`Choose a frame from 1 to ${gif.frames.length}.`); event.target.value = String(gifFrame + 1); return;
+  }
+  showGifFrame(number - 1, 'frame');
+});
+$('gif-frame').addEventListener('keydown', event => {
+  if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+});
+$('gif-scope').addEventListener('change', event => showGifFrame(gifFrame, event.target.value));
 $('select-person').addEventListener('click', async () => {
-  if (!original || selectingPerson) return;
+  if (!original || selectingPerson || gifRefreshing || (gif && gifScope !== 'all')) return;
   finishStroke();
   selectingPerson = true;
   const version = editVersion, image = original;
   $('select-person').disabled = true;
+  if (gif) updateGifControls();
   $('person-label').textContent = 'Finding person...';
   try {
     const mask = await selectPerson(image);
     if (version !== editVersion || image !== original) { message('Image changed; select the person again.'); return; }
-    if (!mask) { message('No person found. Try the selection brushes instead.'); return; }
+    if (!mask) { message(gif ? 'No person found. Switch to frame-only editing to use the brushes.' : 'No person found. Try the selection brushes instead.'); return; }
     saveHistory();
     maskCtx.putImageData(mask, 0, 0);
     if (gif) { gifMode = 'person'; gifActions = []; }
@@ -150,7 +238,7 @@ $('select-person').addEventListener('click', async () => {
       : 'Could not select a person. Please try again.');
   } finally {
     selectingPerson = false;
-    $('select-person').disabled = !original;
+    if (gif) updateGifControls(); else $('select-person').disabled = !original;
     $('person-label').textContent = 'Select person';
   }
 });
@@ -165,44 +253,67 @@ $('sticker-size').addEventListener('input', event => { $('sticker-size-value').t
 $('sticker-color').addEventListener('input', scheduleRender);
 $('sticker-shadow').addEventListener('change', scheduleRender);
 canvas.addEventListener('pointerdown', event => {
-  if (!original || drawing || event.button !== 0) return;
+  if (!original || drawing || gifRefreshing || (gif && (selectingPerson || !gifFrameValid)) || event.button !== 0) return;
   event.preventDefault(); const position = point(event);
-  if (gif && !original.data[(Math.floor(position.y) * canvas.width + Math.floor(position.x)) * 4 + 3]) {
-    message('Choose a visible pixel in the first frame.'); return;
+  if (gif && tool === 'wand' && !original.data[(Math.floor(position.y) * canvas.width + Math.floor(position.x)) * 4 + 3]) {
+    message('Choose a visible pixel in this frame.'); return;
   }
   const saved = saveHistory(tool === 'heal' ? 'image' : 'mask');
   if (tool === 'wand') {
     const mask = maskData();
     const region = selectRegion(original.data, canvas.width, canvas.height, position.x, position.y, Number($('tolerance').value), mask.data);
     const seedIndex = Math.floor(position.y) * canvas.width + Math.floor(position.x);
+    const selected = !mask.data[seedIndex * 4 + 3];
     toggleRegion(mask.data, region, seedIndex);
-    if (gif) gifActions.push({ x: Math.floor(position.x), y: Math.floor(position.y), tolerance: Number($('tolerance').value) });
+    if (gif) {
+      const action = { x: Math.floor(position.x), y: Math.floor(position.y), tolerance: Number($('tolerance').value) };
+      if (gifScope === 'frame') addFrameAction({ type: 'wand', ...action, selected });
+      else gifActions = [...gifActions, action];
+    }
     maskCtx.putImageData(mask, 0, 0); scheduleRender();
   } else {
     drawing = true; lastPoint = position; strokeTool = tool;
+    if (gif) { strokeSize = Number($('brush-size').value); addFrameAction({ type: 'stroke', tool, size: strokeSize, points: [position] }); }
     if (strokeTool === 'heal') { healSource = saved.data.data; healMask = maskData().data; }
     canvas.setPointerCapture(event.pointerId); stroke(position, position);
   }
 });
-canvas.addEventListener('pointermove', event => { if (drawing) { const next = point(event); stroke(lastPoint, next); lastPoint = next; } });
+canvas.addEventListener('pointermove', event => {
+  if (drawing) {
+    const next = point(event);
+    if (gif) {
+      const actions = gifFrameActions[gifFrame], action = actions[actions.length - 1];
+      gifFrameActions = { ...gifFrameActions, [gifFrame]: [...actions.slice(0, -1), { ...action, points: [...action.points, next] }] };
+    }
+    stroke(lastPoint, next); lastPoint = next;
+  }
+});
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, finishStroke);
-function undo() { if (!history.canUndo) return; finishStroke(); history.undo(); editVersion++; updateHistoryButtons(); scheduleRender(); }
-function redo() { if (!history.canRedo) return; finishStroke(); history.redo(); editVersion++; updateHistoryButtons(); scheduleRender(); }
+function undo() { if (gifRefreshing || (gif && selectingPerson) || !history.canUndo) return; finishStroke(); history.undo(); editVersion++; updateHistoryButtons(); if (gif) showGifFrame(gifFrame); else scheduleRender(); }
+function redo() { if (gifRefreshing || (gif && selectingPerson) || !history.canRedo) return; finishStroke(); history.redo(); editVersion++; updateHistoryButtons(); if (gif) showGifFrame(gifFrame); else scheduleRender(); }
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
-$('select-all').addEventListener('click', () => { saveHistory(); maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height); if (gif) { gifMode = 'all'; gifActions = []; } scheduleRender(); });
-$('clear').addEventListener('click', () => { saveHistory(); maskCtx.clearRect(0, 0, canvas.width, canvas.height); if (gif) { gifMode = 'empty'; gifActions = []; } scheduleRender(); });
+$('select-all').addEventListener('click', () => {
+  saveHistory(); maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height);
+  if (gif) { if (gifScope === 'frame') addFrameAction({ type: 'fill', selected: true }); else { gifMode = 'all'; gifActions = []; } }
+  scheduleRender();
+});
+$('clear').addEventListener('click', () => {
+  saveHistory(); maskCtx.clearRect(0, 0, canvas.width, canvas.height);
+  if (gif) { if (gifScope === 'frame') addFrameAction({ type: 'fill', selected: false }); else { gifMode = 'empty'; gifActions = []; } }
+  scheduleRender();
+});
 $('preview').addEventListener('click', () => { preview = !preview; $('preview').setAttribute('aria-pressed', String(preview)); render(); });
 $('export').addEventListener('click', async () => {
   if (!original) return;
   if (gif) {
     if (exportingGif) return;
-    const animation = gif, version = editVersion, currentLoad = loadId, actions = gifActions.slice(), mode = gifMode, outputName = filename;
+    const animation = gif, version = editVersion, currentLoad = loadId, actions = gifActions, frameActions = gifFrameActions, mode = gifMode, outputName = filename;
     exportingGif = true; $('export').disabled = true;
     try {
       const codec = await getGifModule();
       const result = await codec.encodeGif(animation, {
-        mode, actions, selectPerson,
+        mode, actions, frameActions, selectPerson,
         shouldCancel: () => gif !== animation || editVersion !== version || loadId !== currentLoad,
         onProgress: (frame, total) => { $('export').textContent = `Processing ${frame}/${total}`; }
       });
@@ -229,6 +340,7 @@ $('export').addEventListener('click', async () => {
 });
 document.addEventListener('keydown', event => {
   if (event.target.isContentEditable || event.target.matches('textarea, input:not([type=range]):not([type=checkbox]):not([type=file])')) return;
+  if (gifRefreshing) return;
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z') {
     event.preventDefault();
     if (event.shiftKey) redo(); else undo();
