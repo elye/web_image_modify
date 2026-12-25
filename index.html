@@ -32,7 +32,11 @@
         <div class="divider"></div>
         <div class="sidebar-heading"><span>03</span><div><h2>Make it yours</h2><p>A little polish goes a long way.</p></div></div>
         <label class="check-row"><input id="sticker" type="checkbox"><span>Add sticker outline</span></label>
-        <div class="control" id="sticker-control" hidden><div><label for="sticker-size">Outline thickness</label><output id="sticker-size-value">12 px</output></div><input type="range" id="sticker-size" min="1" max="30" value="12"><p>White outline, measured in image pixels.</p></div>
+        <div id="sticker-control" hidden>
+          <div class="control"><div><label for="sticker-size">Outline thickness</label><output id="sticker-size-value">12 px</output></div><input type="range" id="sticker-size" min="1" max="30" value="12"><p>Measured in image pixels.</p></div>
+          <div class="color-row"><label for="sticker-color">Outline color</label><input id="sticker-color" type="color" value="#ffffff"></div>
+          <label class="check-row"><input id="sticker-shadow" type="checkbox"><span>Add drop shadow</span></label>
+        </div>
         <label class="check-row"><input id="crop" type="checkbox" checked><span>Trim transparent edges</span></label>
         <div class="sidebar-footer"><span>✳</span><p>Your images stay yours.<br><strong>Everything happens on your device.</strong></p></div>
       </aside>

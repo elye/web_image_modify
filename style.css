@@ -4,3 +4,4 @@
 
 @media(max-width:600px){.editor-actions button span{display:none}}
 .canvas-wrap{position:relative}#sticker-preview{position:absolute;max-width:none;max-height:none;pointer-events:none;cursor:inherit}#sticker-preview[hidden]{display:none}#canvas.sticker-preview-active{opacity:0}
+.color-row{display:flex;align-items:center;justify-content:space-between;margin-top:18px;font-size:11px;font-weight:700;color:#637266}.color-row input{width:36px;height:26px;padding:2px;border:1px solid #dfe7dc;border-radius:5px;background:#fff;cursor:pointer}

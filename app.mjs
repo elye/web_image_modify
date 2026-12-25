@@ -35,6 +35,24 @@ function setTool(next) {
   $('tolerance-control').hidden = tool !== 'wand'; $('size-control').hidden = tool === 'wand';
   if (original) $('hint').textContent = currentHint();
 }
+function drawSticker(target, pixels, width, height) {
+  const radius = Number($('sticker-size').value), color = $('sticker-color').value;
+  const rgb = [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16));
+  const sticker = makeSticker(pixels, width, height, radius, rgb);
+  const shadowPadding = $('sticker-shadow').checked ? 24 : 0;
+  target.width = sticker.width + shadowPadding * 2; target.height = sticker.height + shadowPadding * 2;
+  const targetCtx = target.getContext('2d');
+  const image = new ImageData(sticker.data, sticker.width, sticker.height);
+  if (shadowPadding) {
+    const layer = document.createElement('canvas');
+    layer.width = sticker.width; layer.height = sticker.height;
+    layer.getContext('2d').putImageData(image, 0, 0);
+    targetCtx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+    targetCtx.shadowBlur = 10; targetCtx.shadowOffsetX = 4; targetCtx.shadowOffsetY = 4;
+    targetCtx.drawImage(layer, shadowPadding, shadowPadding);
+  } else targetCtx.putImageData(image, 0, 0);
+  return radius + shadowPadding;
+}
 function render() {
   renderPending = false;
   if (!original) return;
@@ -51,15 +69,18 @@ function render() {
   const stickerCanvas = $('sticker-preview');
   stickerCanvas.hidden = !showSticker;
   canvas.classList.toggle('sticker-preview-active', Boolean(showSticker));
+  $('canvas-wrap').style.maxWidth = '';
+  $('canvas-wrap').style.maxHeight = '';
+  $('canvas-wrap').style.margin = '';
   if (showSticker) {
-    const radius = Number($('sticker-size').value);
-    const sticker = makeSticker(output.data, canvas.width, canvas.height, radius);
-    stickerCanvas.width = sticker.width; stickerCanvas.height = sticker.height;
-    stickerCanvas.style.left = `${-radius / canvas.width * 100}%`;
-    stickerCanvas.style.top = `${-radius / canvas.height * 100}%`;
-    stickerCanvas.style.width = `${sticker.width / canvas.width * 100}%`;
-    stickerCanvas.style.height = `${sticker.height / canvas.height * 100}%`;
-    stickerCanvas.getContext('2d').putImageData(new ImageData(sticker.data, sticker.width, sticker.height), 0, 0);
+    const padding = drawSticker(stickerCanvas, output.data, canvas.width, canvas.height);
+    $('canvas-wrap').style.maxWidth = `calc(100% - ${Math.max(48, padding * 2)}px)`;
+    $('canvas-wrap').style.maxHeight = 'none';
+    $('canvas-wrap').style.margin = `${padding}px 0`;
+    stickerCanvas.style.left = `${-padding / canvas.width * 100}%`;
+    stickerCanvas.style.top = `${-padding / canvas.height * 100}%`;
+    stickerCanvas.style.width = `${stickerCanvas.width / canvas.width * 100}%`;
+    stickerCanvas.style.height = `${stickerCanvas.height / canvas.height * 100}%`;
   }
   $('export').disabled = !selected;
   $('clear').disabled = !selected;
@@ -113,6 +134,8 @@ $('sticker').addEventListener('change', event => {
   scheduleRender();
 });
 $('sticker-size').addEventListener('input', event => { $('sticker-size-value').textContent = `${event.target.value} px`; scheduleRender(); });
+$('sticker-color').addEventListener('input', scheduleRender);
+$('sticker-shadow').addEventListener('change', scheduleRender);
 canvas.addEventListener('pointerdown', event => {
   if (!original || drawing || event.button !== 0) return;
   event.preventDefault(); const position = point(event);
@@ -150,9 +173,7 @@ $('export').addEventListener('click', () => {
   output.width = box.width; output.height = box.height; output.getContext('2d').drawImage(full, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
   if ($('sticker').checked) {
     const pixels = output.getContext('2d').getImageData(0, 0, box.width, box.height);
-    const sticker = makeSticker(pixels.data, box.width, box.height, Number($('sticker-size').value));
-    output.width = sticker.width; output.height = sticker.height;
-    output.getContext('2d').putImageData(new ImageData(sticker.data, sticker.width, sticker.height), 0, 0);
+    drawSticker(output, pixels.data, box.width, box.height);
   }
   output.toBlob(blob => { if (!blob) { message('Unable to export this image.'); return; } const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = `${filename}-cutout.png`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000); }, 'image/png');
 });

@@ -1,5 +1,5 @@
-// Add a round white outline behind the visible pixels, with room on every side.
-export function makeSticker(pixels, width, height, radius) {
+// Add a round outline behind the visible pixels, with room on every side.
+export function makeSticker(pixels, width, height, radius, color = [255, 255, 255]) {
   const outWidth = width + radius * 2, outHeight = height + radius * 2;
   const distances = new Float64Array(outWidth * outHeight);
   const far = 1e15;
@@ -51,7 +51,7 @@ export function makeSticker(pixels, width, height, radius) {
       const index = (y * outWidth + x) * 4;
       if (!combinedAlpha) continue;
       for (let c = 0; c < 3; c++) {
-        result[index + c] = ((inside ? pixels[sourceIndex + c] : 0) * alpha + 255 * outlineAlpha * (1 - alpha)) / combinedAlpha;
+        result[index + c] = ((inside ? pixels[sourceIndex + c] : 0) * alpha + color[c] * outlineAlpha * (1 - alpha)) / combinedAlpha;
       }
       result[index + 3] = combinedAlpha * 255;
     }
