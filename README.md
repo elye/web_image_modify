@@ -12,6 +12,30 @@ python3 -m http.server 8000
 
 Open <http://localhost:8000> in a modern browser. No packages are required. Images up to 12 megapixels are supported.
 
+## Deploy to Cloudflare
+
+This is a static Cloudflare Workers site; image editing happens in the browser and images are never uploaded.
+
+1. Build the deployable site:
+
+   ```sh
+   node build.mjs
+   ```
+
+2. Sign in to Cloudflare once:
+
+   ```sh
+   npx wrangler login
+   ```
+
+3. Deploy from this folder:
+
+   ```sh
+   npx wrangler deploy
+   ```
+
+The Wrangler configuration deploys the files in `dist/` as the `cutout-studio` Worker. Change `name` in `wrangler.toml` if you want a different Worker name. Add a custom domain from the Worker in the Cloudflare dashboard.
+
 ## Make a cutout
 
 1. Upload or drop an image. It starts fully selected, with nothing erased.
