@@ -45,6 +45,10 @@ The Wrangler configuration deploys the files in `dist/` as the `cutout-studio` W
 
 Brush size is measured in image pixels. Existing image transparency is preserved.
 
+## Code structure
+
+The editor and UI wiring live in `app.mjs`. Selection, healing, and sticker pixel operations have separate modules; `sticker-render.mjs` handles sticker preview and drawing, `image-export.mjs` prepares PNG output, and `history.mjs` manages undo and redo. Add new browser modules to the asset list in `build.mjs` for deployment.
+
 ## Tests
 
 ```sh

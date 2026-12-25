@@ -1,11 +1,13 @@
-import { selectRegion, selectionBounds, toggleRegion } from './selection.mjs';
+import { selectRegion, toggleRegion } from './selection.mjs';
 import { healStroke } from './healing.mjs';
-import { makeSticker } from './sticker.mjs';
+import { renderStickerPreview } from './sticker-render.mjs';
+import { createExportCanvas, downloadPng } from './image-export.mjs';
+import { createHistory } from './history.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
 const maskCanvas = document.createElement('canvas'), maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
-let original = null, filename = 'cutout', tool = 'wand', history = [], redoHistory = [], preview = false, drawing = false, lastPoint = null, renderPending = false, loadId = 0;
+let original = null, filename = 'cutout', tool = 'wand', preview = false, drawing = false, lastPoint = null, renderPending = false, loadId = 0;
 let strokeTool = null, healSource = null, healMask = null;
 const hints = { brush: 'Paint over areas you want to keep.', erase: 'Paint over areas you want to remove.', heal: 'Paint over small spots to blend them with nearby visible colors.' };
 function currentHint() {
@@ -15,19 +17,19 @@ function currentHint() {
 let messageTimer;
 function message(text) { $('message').textContent = text; $('message').classList.add('visible'); clearTimeout(messageTimer); messageTimer = setTimeout(() => $('message').classList.remove('visible'), 3500); }
 function maskData() { return maskCtx.getImageData(0, 0, canvas.width, canvas.height); }
-function updateHistoryButtons() { $('undo').disabled = !history.length; $('redo').disabled = !redoHistory.length; }
+function updateHistoryButtons() { $('undo').disabled = !history.canUndo; $('redo').disabled = !history.canRedo; }
 function snapshot(kind) {
   return { kind, data: kind === 'image' ? new ImageData(new Uint8ClampedArray(original.data), canvas.width, canvas.height) : maskData() };
 }
 function saveHistory(kind = 'mask') {
-  const entry = snapshot(kind);
-  history.push(entry); if (history.length > 8) history.shift(); redoHistory = []; updateHistoryButtons();
+  const entry = history.save(kind); updateHistoryButtons();
   return entry;
 }
 function applySnapshot(entry) {
   if (entry.kind === 'image') original = entry.data;
   else maskCtx.putImageData(entry.data, 0, 0);
 }
+const history = createHistory(snapshot, applySnapshot);
 function finishStroke() { drawing = false; lastPoint = null; strokeTool = null; healSource = null; healMask = null; }
 function setTool(next) {
   tool = next;
@@ -35,23 +37,8 @@ function setTool(next) {
   $('tolerance-control').hidden = tool !== 'wand'; $('size-control').hidden = tool === 'wand';
   if (original) $('hint').textContent = currentHint();
 }
-function drawSticker(target, pixels, width, height) {
-  const radius = Number($('sticker-size').value), color = $('sticker-color').value;
-  const rgb = [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16));
-  const sticker = makeSticker(pixels, width, height, radius, rgb);
-  const shadowPadding = $('sticker-shadow').checked ? 24 : 0;
-  target.width = sticker.width + shadowPadding * 2; target.height = sticker.height + shadowPadding * 2;
-  const targetCtx = target.getContext('2d');
-  const image = new ImageData(sticker.data, sticker.width, sticker.height);
-  if (shadowPadding) {
-    const layer = document.createElement('canvas');
-    layer.width = sticker.width; layer.height = sticker.height;
-    layer.getContext('2d').putImageData(image, 0, 0);
-    targetCtx.shadowColor = 'rgba(0, 0, 0, 0.4)';
-    targetCtx.shadowBlur = 10; targetCtx.shadowOffsetX = 4; targetCtx.shadowOffsetY = 4;
-    targetCtx.drawImage(layer, shadowPadding, shadowPadding);
-  } else targetCtx.putImageData(image, 0, 0);
-  return radius + shadowPadding;
+function stickerOptions() {
+  return { radius: Number($('sticker-size').value), color: $('sticker-color').value, shadow: $('sticker-shadow').checked };
 }
 function render() {
   renderPending = false;
@@ -66,22 +53,7 @@ function render() {
   }
   ctx.putImageData(output, 0, 0);
   const showSticker = preview && $('sticker').checked && selected;
-  const stickerCanvas = $('sticker-preview');
-  stickerCanvas.hidden = !showSticker;
-  canvas.classList.toggle('sticker-preview-active', Boolean(showSticker));
-  $('canvas-wrap').style.maxWidth = '';
-  $('canvas-wrap').style.maxHeight = '';
-  $('canvas-wrap').style.margin = '';
-  if (showSticker) {
-    const padding = drawSticker(stickerCanvas, output.data, canvas.width, canvas.height);
-    $('canvas-wrap').style.maxWidth = `calc(100% - ${Math.max(48, padding * 2)}px)`;
-    $('canvas-wrap').style.maxHeight = 'none';
-    $('canvas-wrap').style.margin = `${padding}px 0`;
-    stickerCanvas.style.left = `${-padding / canvas.width * 100}%`;
-    stickerCanvas.style.top = `${-padding / canvas.height * 100}%`;
-    stickerCanvas.style.width = `${stickerCanvas.width / canvas.width * 100}%`;
-    stickerCanvas.style.height = `${stickerCanvas.height / canvas.height * 100}%`;
-  }
+  renderStickerPreview(canvas, $('sticker-preview'), $('canvas-wrap'), output.data, showSticker ? stickerOptions() : null);
   $('export').disabled = !selected;
   $('clear').disabled = !selected;
   $('selection-status').textContent = selected ? `${Math.round(selected / (canvas.width * canvas.height) * 100)}% SELECTED` : 'NOTHING SELECTED';
@@ -111,7 +83,7 @@ async function loadFile(file) {
     canvas.width = maskCanvas.width = image.naturalWidth; canvas.height = maskCanvas.height = image.naturalHeight;
     ctx.drawImage(image, 0, 0); original = ctx.getImageData(0, 0, canvas.width, canvas.height);
     maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height);
-    history = []; redoHistory = []; updateHistoryButtons(); preview = $('sticker').checked; $('preview').setAttribute('aria-pressed', String(preview)); $('preview').disabled = false; $('select-all').disabled = false;
+    history.clear(); updateHistoryButtons(); preview = $('sticker').checked; $('preview').setAttribute('aria-pressed', String(preview)); $('preview').disabled = false; $('select-all').disabled = false;
     filename = file.name.replace(/\.[^.]+$/, '') || 'cutout';
     $('file-info').textContent = file.name; $('upload-label').textContent = 'Replace image'; $('editor-title').textContent = 'Your image'; $('dimensions').textContent = `${canvas.width} × ${canvas.height} px`;
     $('empty-state').hidden = true; $('canvas-wrap').hidden = false;
@@ -154,8 +126,8 @@ canvas.addEventListener('pointerdown', event => {
 });
 canvas.addEventListener('pointermove', event => { if (drawing) { const next = point(event); stroke(lastPoint, next); lastPoint = next; } });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, finishStroke);
-function undo() { if (!history.length) return; finishStroke(); const entry = history.pop(); redoHistory.push(snapshot(entry.kind)); applySnapshot(entry); updateHistoryButtons(); scheduleRender(); }
-function redo() { if (!redoHistory.length) return; finishStroke(); const entry = redoHistory.pop(); history.push(snapshot(entry.kind)); applySnapshot(entry); updateHistoryButtons(); scheduleRender(); }
+function undo() { if (!history.canUndo) return; finishStroke(); history.undo(); updateHistoryButtons(); scheduleRender(); }
+function redo() { if (!history.canRedo) return; finishStroke(); history.redo(); updateHistoryButtons(); scheduleRender(); }
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('select-all').addEventListener('click', () => { saveHistory(); maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height); scheduleRender(); });
@@ -163,19 +135,11 @@ $('clear').addEventListener('click', () => { saveHistory(); maskCtx.clearRect(0,
 $('preview').addEventListener('click', () => { preview = !preview; $('preview').setAttribute('aria-pressed', String(preview)); render(); });
 $('export').addEventListener('click', () => {
   if (!original) return;
-  const mask = maskData().data;
-  const result = new ImageData(new Uint8ClampedArray(original.data), canvas.width, canvas.height);
-  for (let i = 0; i < mask.length; i += 4) result.data[i + 3] = Math.round(result.data[i + 3] * mask[i + 3] / 255);
-  const bounds = selectionBounds(result.data, canvas.width, canvas.height);
-  if (!bounds) { message('Select part of the image first.'); return; }
-  const full = document.createElement('canvas'); full.width = canvas.width; full.height = canvas.height; full.getContext('2d').putImageData(result, 0, 0);
-  const output = document.createElement('canvas'); const box = $('crop').checked ? bounds : { x: 0, y: 0, width: canvas.width, height: canvas.height };
-  output.width = box.width; output.height = box.height; output.getContext('2d').drawImage(full, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
-  if ($('sticker').checked) {
-    const pixels = output.getContext('2d').getImageData(0, 0, box.width, box.height);
-    drawSticker(output, pixels.data, box.width, box.height);
-  }
-  output.toBlob(blob => { if (!blob) { message('Unable to export this image.'); return; } const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = `${filename}-cutout.png`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000); }, 'image/png');
+  const output = createExportCanvas(original, maskData().data, {
+    trim: $('crop').checked, sticker: $('sticker').checked ? stickerOptions() : null
+  });
+  if (!output) { message('Select part of the image first.'); return; }
+  downloadPng(output, filename, message);
 });
 document.addEventListener('keydown', event => {
   if (event.target.isContentEditable || event.target.matches('textarea, input:not([type=range]):not([type=checkbox]):not([type=file])')) return;
