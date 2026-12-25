@@ -46,6 +46,7 @@
         <div class="editor-bar"><div><span class="status-dot"></span><strong id="editor-title">Your canvas</strong><span class="editor-subtitle" id="dimensions">Ready when you are</span></div><div class="editor-actions"><button id="undo" disabled title="Undo (⌘/Ctrl + Z)" aria-label="Undo">↶ <span>Undo</span></button><button id="redo" disabled title="Redo (⇧ + ⌘/Ctrl + Z)" aria-label="Redo">↷ <span>Redo</span></button><button id="select-all" disabled title="Select all" aria-label="Select all">✓ <span>Select all</span></button><button id="clear" disabled title="Deselect all" aria-label="Deselect all">⌫ <span>Deselect all</span></button><span class="action-divider"></span><button id="preview" disabled aria-pressed="false" aria-label="Preview">◐ <span>Preview</span></button></div></div>
         <div class="gif-controls" id="gif-controls" hidden>
           <div class="gif-navigation" role="group" aria-label="GIF frame navigation">
+            <button type="button" id="gif-play" aria-pressed="false">Play</button>
             <button type="button" id="gif-previous" aria-label="Previous frame">‹</button>
             <label for="gif-frame">Frame</label><input id="gif-frame" type="number" min="1" value="1"><span id="gif-frame-total"></span>
             <button type="button" id="gif-next" aria-label="Next frame">›</button>
@@ -53,9 +54,18 @@
           <label for="gif-scope">Edit</label>
           <select id="gif-scope"><option value="all">All frames</option><option value="frame">This frame only</option></select>
         </div>
+        <div class="gif-filmstrip" id="gif-filmstrip" hidden>
+          <div class="gif-filmstrip-header">
+            <strong>Frames</strong><span id="gif-tiles-status" role="status"></span>
+            <button type="button" id="gif-tiles-previous" aria-label="Previous frame tiles">‹</button>
+            <span id="gif-tiles-range"></span>
+            <button type="button" id="gif-tiles-next" aria-label="Next frame tiles">›</button>
+          </div>
+          <div class="gif-tiles" id="gif-tiles" role="group" aria-label="GIF frames"></div>
+        </div>
         <div class="canvas-area" id="drop-area">
           <div class="empty-state" id="empty-state"><div class="empty-art"><div class="art-shadow"></div><div class="art-card"><div class="art-sun"></div><div class="art-hill hill-one"></div><div class="art-hill hill-two"></div></div><div class="sparkle sparkle-one">✳</div><div class="sparkle sparkle-two">✦</div><div class="art-cursor">↖</div></div><h2>A little magic starts here.</h2><p>Drop an image here, or upload one to<br>create your first cutout.</p><label for="file" class="button button-dark empty-upload">＋ &nbsp; Choose an image</label><small>YOUR IMAGE NEVER LEAVES YOUR DEVICE</small></div>
-          <div class="canvas-wrap" id="canvas-wrap" hidden><canvas id="canvas" aria-label="Image selection canvas"></canvas><canvas id="sticker-preview" aria-hidden="true" hidden></canvas></div>
+          <div class="canvas-wrap" id="canvas-wrap" hidden><canvas id="canvas" aria-label="Image selection canvas"></canvas><canvas id="gif-playback" aria-hidden="true" hidden></canvas><canvas id="sticker-preview" aria-hidden="true" hidden></canvas></div>
         </div>
         <div class="editor-bottom"><div><span class="hint-star">✧</span> <span id="hint">Upload an image to get started</span></div><span id="selection-status">NO IMAGE LOADED</span></div>
       </section>

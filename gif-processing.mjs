@@ -105,6 +105,15 @@ export async function createGifMask(frame, { mode, actions, frameActions = [], s
   return { mask, missed, personMissing };
 }
 
+export function applyGifMask(pixels, mask) {
+  for (let i = 3; i < pixels.length; i += 4) pixels[i] = pixels[i] * mask[i] / 255 >= 128 ? 255 : 0;
+}
+
+export function unresolvedGifPerson(frame, selection, edits) {
+  return selection.personMissing && (!edits.length ||
+    !selection.mask.some((alpha, i) => i % 4 === 3 && alpha * frame.data[i] / 255 >= 128));
+}
+
 export async function encodeGif(gif, { mode, actions, frameActions = {}, selectPerson, onProgress, shouldCancel }) {
   const encoder = GIFEncoder();
   let missed = 0, number = 0;
@@ -115,12 +124,12 @@ export async function encodeGif(gif, { mode, actions, frameActions = {}, selectP
     await new Promise(resolve => setTimeout(resolve, 0));
     const edits = frameActions[number - 1] || [];
     const selection = await createGifMask(frame, { mode, actions, frameActions: edits, selectPerson });
-    const { mask, personMissing } = selection;
-    if (personMissing && (!edits.length || !mask.some((alpha, i) => i % 4 === 3 && alpha * frame.data[i] / 255 >= 128))) {
+    const { mask } = selection;
+    if (unresolvedGifPerson(frame, selection, edits)) {
       throw new Error(`No person found in frame ${number}. Refine this frame before exporting.`);
     }
     missed += selection.missed;
-    for (let i = 3; i < frame.data.length; i += 4) frame.data[i] = frame.data[i] * mask[i] / 255 >= 128 ? 255 : 0;
+    applyGifMask(frame.data, mask);
     const palette = quantize(frame.data, 255);
     if (!palette.length) palette.push([0, 0, 0]);
     const indices = applyPalette(frame.data, palette);

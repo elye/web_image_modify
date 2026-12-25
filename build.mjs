@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const output = resolve(root, 'dist');
-const assets = ['index.html', 'style.css', 'app.mjs', 'selection.mjs', 'mask-brush.mjs', 'person-selection.mjs', 'selfie_segmenter.tflite', 'MEDIAPIPE-LICENSE', 'healing.mjs', 'sticker.mjs', 'sticker-render.mjs', 'image-export.mjs', 'history.mjs', '_headers'];
+const assets = ['index.html', 'style.css', 'app.mjs', 'selection.mjs', 'mask-brush.mjs', 'gif-playback.mjs', 'person-selection.mjs', 'selfie_segmenter.tflite', 'MEDIAPIPE-LICENSE', 'healing.mjs', 'sticker.mjs', 'sticker-render.mjs', 'image-export.mjs', 'history.mjs', '_headers'];
 const runtime = ['vision_bundle.mjs', ...['vision_wasm_internal.js', 'vision_wasm_internal.wasm', 'vision_wasm_nosimd_internal.js', 'vision_wasm_nosimd_internal.wasm'].map(file => `wasm/${file}`)];
 
 await mkdir(output, { recursive: true });

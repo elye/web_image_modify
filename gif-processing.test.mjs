@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import gifenc from 'gifenc';
-import { readGif, gifFrames, encodeGif } from './gif-processing.mjs';
+import { readGif, gifFrames, encodeGif, applyGifMask } from './gif-processing.mjs';
+import { gifPlaybackDelay, nextGifPlaybackFrame } from './gif-playback.mjs';
 
 function animation(repeat = 3) {
   const encoder = gifenc.GIFEncoder();
@@ -18,6 +19,24 @@ function animation(repeat = 3) {
 const options = overrides => ({
   mode: 'all', actions: [], selectPerson: () => { throw new Error('Unexpected person selection'); },
   onProgress: () => {}, shouldCancel: () => false, ...overrides
+});
+
+test('preview and export use the same one-bit GIF transparency', () => {
+  const pixels = new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 128, 70, 80, 90, 255]);
+  const mask = new Uint8ClampedArray([0, 0, 0, 127, 0, 0, 0, 255, 0, 0, 0, 128]);
+  applyGifMask(pixels, mask);
+  assert.deepEqual([pixels[3], pixels[7], pixels[11]], [0, 255, 255]);
+});
+
+test('playback respects frame delays, finite repeats, and infinite loops', () => {
+  assert.equal(gifPlaybackDelay(0), 100);
+  assert.equal(gifPlaybackDelay(10), 100);
+  assert.equal(gifPlaybackDelay(20), 20);
+  assert.deepEqual(nextGifPlaybackFrame(0, 2, 0, -1), { index: 1, repeats: 0 });
+  assert.equal(nextGifPlaybackFrame(1, 2, 0, -1), null);
+  assert.deepEqual(nextGifPlaybackFrame(1, 2, 0, 1), { index: 0, repeats: 1 });
+  assert.equal(nextGifPlaybackFrame(1, 2, 1, 1), null);
+  assert.deepEqual(nextGifPlaybackFrame(1, 2, 5, 0), { index: 0, repeats: 6 });
 });
 
 test('reapplies picker points independently and preserves animation timing and loop count', async () => {

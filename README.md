@@ -56,6 +56,8 @@ Upload a GIF and select its background with the **Magic picker**, or choose **Se
 
 Use the frame number or previous/next buttons to inspect a particular frame. Navigation switches to **This frame only**, where Magic picker, keep/erase brushes, and select/deselect all refine only that frame. Frame-only edits are applied after all-frame edits and remain when you navigate away. Switch back to **All frames** for GIF-wide changes; that view excludes frame-only edits, which are still included in the exported GIF. Undo and redo work across frame changes. If no person is detected in a frame, use the frame-only tools to select what to keep; otherwise export stops.
 
+The frame strip shows thumbnails of the edited GIF. Click a tile to edit that frame; use the strip's arrows to browse groups of frames. **Play** prepares and plays the edited animation using its frame timings and loop count. Pause or click a tile to return to editing; editing controls are disabled during playback. Very short delays of 10 ms or less are displayed as 100 ms. Preparing playback and updating thumbnails can take time, especially with person detection.
+
 **Export GIF** preserves the animation's frame timing and loop count. GIF supports only fully transparent or opaque pixels, so edges may be less smooth. Healing, sticker effects, and trimming are unavailable for GIFs; output retains the original canvas size. GIFs are limited to 12 megapixels per frame and 40 million pixels across all frames. Processing stays on your device.
 
 ## Code structure
