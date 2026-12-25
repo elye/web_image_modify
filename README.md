@@ -7,10 +7,13 @@ A private, browser-based image cutout editor. Images are processed locally and a
 From this folder, start a local web server:
 
 ```sh
+npm ci
+npm run build
 python3 -m http.server 8000
 ```
 
-Open <http://localhost:8000> in a modern browser. No packages are required. Images up to 12 megapixels are supported.
+Open <http://localhost:8000> in a modern browser. Node.js and npm are needed to install the browser segmentation runtime. Images up to 12 megapixels are supported.
+You can alternatively serve the built site with `python3 -m http.server 8000 --directory dist`.
 
 ## Deploy to Cloudflare
 
@@ -19,7 +22,8 @@ This is a static Cloudflare Workers site; image editing happens in the browser a
 1. Build the deployable site:
 
    ```sh
-   node build.mjs
+   npm ci
+   npm run build
    ```
 
 2. Sign in to Cloudflare once:
@@ -39,7 +43,8 @@ The Wrangler configuration deploys the files in `dist/` as the `cutout-studio` W
 ## Make a cutout
 
 1. Upload or drop an image. It starts fully selected, with nothing erased.
-2. Choose **Magic picker** and click an area to toggle connected pixels of similar color: clicking a selected area removes it, while clicking an unselected area adds it. The picker stays within areas with the same selection state as the clicked pixel, so an erased line can act as a boundary. Click the erased area itself to restore it. Adjust color tolerance and click additional areas as needed. This is a color-based tool, not an AI object detector, so complex or similarly colored backgrounds may need manual refinement.
+2. Choose **Select person** to replace the selection with an automatically detected person. The model runs on your device; the image is not uploaded. It works best on portraits and may need brush refinement, especially for fine hair, distant people, or multiple people. The first use loads the model and runtime from this site.
+   Alternatively, choose **Magic picker** and click an area to toggle connected pixels of similar color: clicking a selected area removes it, while clicking an unselected area adds it. The picker stays within areas with the same selection state as the clicked pixel, so an erased line can act as a boundary. Click the erased area itself to restore it. Adjust color tolerance and click additional areas as needed. This is a color-based tool, not an AI object detector, so complex or similarly colored backgrounds may need manual refinement.
 3. Use **Select all** or **Deselect all** above the canvas to change the current image at any time. Use **Keep brush** and **Erase brush** for selection refinement. **Heal brush** blends small spots using nearby visible, selected colors without changing transparency; it works best on simple backgrounds and does not reconstruct complex textures. Undo and preview are also available, and editing remains active in preview mode. Keyboard shortcuts: `1`, `2`, `3`, `4` for tools, `Ctrl/Cmd+Z` for undo, and `Ctrl/Cmd+Shift+Z` for redo.
 4. Optionally enable **Add sticker outline** to choose its thickness and color and add a soft drop shadow. Preview shows the effect around the current selection; editing remains available. Export as a PNG with transparency. Disable **Trim transparent edges** to retain the original image area. The outline and shadow add space around that area so they are not clipped.
 
@@ -48,6 +53,8 @@ Brush size is measured in image pixels. Existing image transparency is preserved
 ## Code structure
 
 The editor and UI wiring live in `app.mjs`. Selection, healing, and sticker pixel operations have separate modules; `sticker-render.mjs` handles sticker preview and drawing, `image-export.mjs` prepares PNG output, and `history.mjs` manages undo and redo. Add new browser modules to the asset list in `build.mjs` for deployment.
+
+Person selection uses the Apache-2.0-licensed [MediaPipe Tasks Vision](https://www.npmjs.com/package/@mediapipe/tasks-vision) runtime and [Selfie Segmenter model](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Square); see [MEDIAPIPE-LICENSE](MEDIAPIPE-LICENSE). Both are served by this site, not a third-party API.
 
 ## Tests
 

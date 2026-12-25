@@ -24,6 +24,7 @@ Desktop.ini
 
 # JavaScript dependencies, build output, and caches
 node_modules/
+vendor/mediapipe/
 dist/
 build/
 coverage/

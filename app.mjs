@@ -3,12 +3,14 @@ import { healStroke } from './healing.mjs';
 import { renderStickerPreview } from './sticker-render.mjs';
 import { createExportCanvas, downloadPng } from './image-export.mjs';
 import { createHistory } from './history.mjs';
+import { PersonModelLoadError, selectPerson } from './person-selection.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
 const maskCanvas = document.createElement('canvas'), maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
 let original = null, filename = 'cutout', tool = 'wand', preview = false, drawing = false, lastPoint = null, renderPending = false, loadId = 0;
 let strokeTool = null, healSource = null, healMask = null;
+let editVersion = 0, selectingPerson = false;
 const hints = { brush: 'Paint over areas you want to keep.', erase: 'Paint over areas you want to remove.', heal: 'Paint over small spots to blend them with nearby visible colors.' };
 function currentHint() {
   if (tool !== 'wand') return hints[tool];
@@ -22,7 +24,7 @@ function snapshot(kind) {
   return { kind, data: kind === 'image' ? new ImageData(new Uint8ClampedArray(original.data), canvas.width, canvas.height) : maskData() };
 }
 function saveHistory(kind = 'mask') {
-  const entry = history.save(kind); updateHistoryButtons();
+  const entry = history.save(kind); editVersion++; updateHistoryButtons();
   return entry;
 }
 function applySnapshot(entry) {
@@ -33,7 +35,7 @@ const history = createHistory(snapshot, applySnapshot);
 function finishStroke() { drawing = false; lastPoint = null; strokeTool = null; healSource = null; healMask = null; }
 function setTool(next) {
   tool = next;
-  document.querySelectorAll('.tool').forEach(button => { const active = button.dataset.tool === tool; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); });
+  document.querySelectorAll('.tool[data-tool]').forEach(button => { const active = button.dataset.tool === tool; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); });
   $('tolerance-control').hidden = tool !== 'wand'; $('size-control').hidden = tool === 'wand';
   if (original) $('hint').textContent = currentHint();
 }
@@ -83,7 +85,7 @@ async function loadFile(file) {
     canvas.width = maskCanvas.width = image.naturalWidth; canvas.height = maskCanvas.height = image.naturalHeight;
     ctx.drawImage(image, 0, 0); original = ctx.getImageData(0, 0, canvas.width, canvas.height);
     maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height);
-    history.clear(); updateHistoryButtons(); preview = $('sticker').checked; $('preview').setAttribute('aria-pressed', String(preview)); $('preview').disabled = false; $('select-all').disabled = false;
+    history.clear(); editVersion++; updateHistoryButtons(); preview = $('sticker').checked; $('preview').setAttribute('aria-pressed', String(preview)); $('preview').disabled = false; $('select-all').disabled = false; $('select-person').disabled = selectingPerson;
     filename = file.name.replace(/\.[^.]+$/, '') || 'cutout';
     $('file-info').textContent = file.name; $('upload-label').textContent = 'Replace image'; $('editor-title').textContent = 'Your image'; $('dimensions').textContent = `${canvas.width} × ${canvas.height} px`;
     $('empty-state').hidden = true; $('canvas-wrap').hidden = false;
@@ -97,7 +99,34 @@ const drop = $('drop-area');
 for (const eventName of ['dragenter', 'dragover']) drop.addEventListener(eventName, event => { event.preventDefault(); drop.classList.add('dragging'); });
 for (const eventName of ['dragleave', 'drop']) drop.addEventListener(eventName, event => { event.preventDefault(); drop.classList.remove('dragging'); });
 drop.addEventListener('drop', event => loadFile(event.dataTransfer.files[0]));
-document.querySelectorAll('.tool').forEach(button => button.addEventListener('click', () => setTool(button.dataset.tool)));
+document.querySelectorAll('.tool[data-tool]').forEach(button => button.addEventListener('click', () => setTool(button.dataset.tool)));
+$('select-person').addEventListener('click', async () => {
+  if (!original || selectingPerson) return;
+  finishStroke();
+  selectingPerson = true;
+  const version = editVersion, image = original;
+  $('select-person').disabled = true;
+  $('person-label').textContent = 'Finding person...';
+  try {
+    const mask = await selectPerson(image);
+    if (version !== editVersion || image !== original) { message('Image changed; select the person again.'); return; }
+    if (!mask) { message('No person found. Try the selection brushes instead.'); return; }
+    saveHistory();
+    maskCtx.putImageData(mask, 0, 0);
+    preview = true; $('preview').setAttribute('aria-pressed', 'true');
+    scheduleRender();
+    message('Person selected. Use the brushes to refine the edges.');
+  } catch (error) {
+    console.error('Person selection failed:', error);
+    message(error instanceof PersonModelLoadError
+      ? 'Could not load the person model. Rebuild the app and refresh the page.'
+      : 'Could not select a person. Please try again.');
+  } finally {
+    selectingPerson = false;
+    $('select-person').disabled = !original;
+    $('person-label').textContent = 'Select person';
+  }
+});
 $('tolerance').addEventListener('input', event => $('tolerance-value').textContent = event.target.value);
 $('brush-size').addEventListener('input', event => $('size-value').textContent = `${event.target.value} px`);
 $('sticker').addEventListener('change', event => {
@@ -126,8 +155,8 @@ canvas.addEventListener('pointerdown', event => {
 });
 canvas.addEventListener('pointermove', event => { if (drawing) { const next = point(event); stroke(lastPoint, next); lastPoint = next; } });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, finishStroke);
-function undo() { if (!history.canUndo) return; finishStroke(); history.undo(); updateHistoryButtons(); scheduleRender(); }
-function redo() { if (!history.canRedo) return; finishStroke(); history.redo(); updateHistoryButtons(); scheduleRender(); }
+function undo() { if (!history.canUndo) return; finishStroke(); history.undo(); editVersion++; updateHistoryButtons(); scheduleRender(); }
+function redo() { if (!history.canRedo) return; finishStroke(); history.redo(); editVersion++; updateHistoryButtons(); scheduleRender(); }
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('select-all').addEventListener('click', () => { saveHistory(); maskCtx.fillStyle = '#fff'; maskCtx.fillRect(0, 0, canvas.width, canvas.height); scheduleRender(); });
