@@ -52,9 +52,13 @@ Brush size is measured in image pixels. Existing image transparency is preserved
 
 ## Animated GIFs
 
-Upload a GIF and select its background with the **Magic picker**, or choose **Select person**. The first frame is shown for editing; on export, picker clicks are repeated at the same coordinates on every frame, and person detection is performed separately on each frame. Picker clicks can select the wrong area if a subject moves over a clicked point, and person detection may vary between frames. If no person is detected in a frame, export stops rather than silently removing it.
+Upload a GIF and select its background with the **Magic picker**, or choose **Select person**. In **All frames** mode, picker clicks are repeated at the same coordinates on every frame, and person detection is performed separately on each frame. Picker clicks can select the wrong area if a subject moves over a clicked point, and person detection may vary between frames.
 
-**Export GIF** preserves the animation's frame timing and loop count. GIF supports only fully transparent or opaque pixels, so edges may be less smooth. Brush tools, sticker effects, and trimming are unavailable for GIFs; output retains the original canvas size. GIFs are limited to 12 megapixels per frame and 40 million pixels across all frames. Processing stays on your device.
+Use the frame number or previous/next buttons to inspect a particular frame. Navigation switches to **This frame only**, where Magic picker, keep/erase brushes, and select/deselect all refine only that frame. Frame-only edits are applied after all-frame edits and remain when you navigate away. Switch back to **All frames** for GIF-wide changes; that view excludes frame-only edits, which are still included in the exported GIF. Undo and redo work across frame changes. If no person is detected in a frame, use the frame-only tools to select what to keep; otherwise export stops.
+
+Choose **Show frames** to display a scrollable strip of edited-frame thumbnails below the image; click a tile to edit that frame. **Play** prepares and plays the edited animation in the canvas using its frame timings and loop count. Editing is disabled while playing; pausing returns to the previous preview and edit modes. Very short delays of 10 ms or less are displayed as 100 ms. Preparing playback and updating thumbnails can take time, especially with person detection.
+
+**Export GIF** preserves the animation's frame timing and loop count. GIF supports only fully transparent or opaque pixels, so edges may be less smooth. Healing, sticker effects, and trimming are unavailable for GIFs; output retains the original canvas size. GIFs are limited to 12 megapixels per frame and 40 million pixels across all frames. Processing stays on your device.
 
 ## Code structure
 
