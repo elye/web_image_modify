@@ -6,7 +6,7 @@ import { createHistory } from './history.mjs';
 import { PersonModelLoadError, selectPerson } from './person-selection.mjs';
 import { drawMaskStroke } from './mask-brush.mjs';
 import { gifPlaybackDelay, nextGifPlaybackFrame } from './gif-playback.mjs';
-import { GIF_TILE_STRIDE, gifTileWindow } from './gif-filmstrip.mjs';
+import { GIF_TILE_STRIDE, gifTileColumns, gifTileWindow } from './gif-filmstrip.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
@@ -16,7 +16,10 @@ let strokeTool = null, healSource = null, healMask = null;
 let editVersion = 0, selectingPerson = false;
 let gif = null, gifMode = 'all', gifActions = [], exportingGif = false, gifModule;
 let gifFrame = 0, gifFrameImage = null, gifFrameActions = {}, gifScope = 'all', gifRefreshing = false, gifFrameValid = true, gifRequest = 0, strokeSize = 0;
-let gifTileStart = -1, gifTileEnd = -1, gifTileToken = 0, gifTileTimer;
+const GIF_THUMB_WIDTH = 62, GIF_THUMB_HEIGHT = 48;
+const GIF_THUMB_CACHE_LIMIT = Math.floor(32 * 1024 * 1024 / (GIF_THUMB_WIDTH * GIF_THUMB_HEIGHT * 4));
+let gifTileStart = -1, gifTileEnd = -1, gifTileColumnsCount = 0, gifTileToken = 0, gifTileTimer;
+let gifTileJob = null, gifThumbnails = new Map();
 let gifPlaybackState = 'stopped', gifPlaybackToken = 0, gifPlaybackTimer, gifPlaybackIndex = 0;
 function getGifModule() { return gifModule ??= import('./vendor/gif-processing.mjs'); }
 const hints = { brush: 'Paint over areas you want to keep.', erase: 'Paint over areas you want to remove.', heal: 'Paint over small spots to blend them with nearby visible colors.' };
@@ -38,7 +41,10 @@ function snapshot(kind) {
 }
 function saveHistory(kind = 'mask') {
   const entry = history.save(kind); editVersion++; updateHistoryButtons();
-  if (gif) queueGifThumbnails();
+  if (gif) {
+    const frame = gifScope === 'frame' ? gifFrame : null;
+    invalidateGifThumbnails(frame); queueGifThumbnails(frame ?? 0);
+  }
   return entry;
 }
 function applySnapshot(entry) {
@@ -132,90 +138,141 @@ function updateGifTileSelection() {
     else button.removeAttribute('aria-current');
   });
 }
+function drawGifThumbnail(button, index) {
+  const thumb = button.querySelector('canvas'), context = thumb.getContext('2d'), cached = gifThumbnails.get(index);
+  context.clearRect(0, 0, thumb.width, thumb.height);
+  if (cached) context.putImageData(cached.image, 0, 0);
+  const text = cached?.unresolved ? `Frame ${index + 1}: no person detected` : `Frame ${index + 1}`;
+  button.title = text;
+  button.setAttribute('aria-label', `Go to ${text.toLowerCase()}`);
+}
+function invalidateGifThumbnails(index = null) {
+  if (index === null) gifThumbnails.clear();
+  else gifThumbnails.delete(index);
+  $('gif-tiles-track').querySelectorAll('button').forEach(button => {
+    const frame = Number(button.dataset.frame);
+    if (index === null || frame === index) drawGifThumbnail(button, frame);
+  });
+}
 function revealGifTile(index) {
   if (!gif || $('gif-filmstrip').hidden) return;
-  const tiles = $('gif-tiles'), left = index * GIF_TILE_STRIDE, right = left + 72;
-  if (left < tiles.scrollLeft) tiles.scrollLeft = left;
-  else if (right > tiles.scrollLeft + tiles.clientWidth) tiles.scrollLeft = right - tiles.clientWidth;
+  const tiles = $('gif-tiles'), columns = gifTileColumns(tiles.clientWidth);
+  const top = Math.floor(index / columns) * GIF_TILE_STRIDE, bottom = top + GIF_TILE_STRIDE;
+  if (top < tiles.scrollTop) tiles.scrollTop = top;
+  else if (bottom > tiles.scrollTop + tiles.clientHeight) tiles.scrollTop = bottom - tiles.clientHeight;
   renderGifTileWindow();
 }
 function renderGifTileWindow() {
   if (!gif || $('gif-filmstrip').hidden) return;
   const tiles = $('gif-tiles'), track = $('gif-tiles-track');
-  const { start, end } = gifTileWindow(gif.frames.length, tiles.scrollLeft, tiles.clientWidth);
-  if (start === gifTileStart && end === gifTileEnd) { updateGifTileSelection(); return; }
-  gifTileStart = start; gifTileEnd = end;
+  const columns = gifTileColumns(tiles.clientWidth);
+  track.style.height = `${Math.ceil(gif.frames.length / columns) * GIF_TILE_STRIDE}px`;
+  const { start, end } = gifTileWindow(gif.frames.length, tiles.scrollTop, tiles.clientHeight, columns);
+  if (start === gifTileStart && end === gifTileEnd && columns === gifTileColumnsCount) { updateGifTileSelection(); return; }
+  gifTileStart = start; gifTileEnd = end; gifTileColumnsCount = columns;
   track.replaceChildren();
   for (let index = start; index < end; index++) {
     const button = document.createElement('button'), thumbnail = document.createElement('canvas'), label = document.createElement('span');
     button.type = 'button'; button.className = 'gif-tile'; button.dataset.frame = String(index);
-    button.style.left = `${index * GIF_TILE_STRIDE}px`;
+    button.style.left = `${index % columns * GIF_TILE_STRIDE}px`;
+    button.style.top = `${Math.floor(index / columns) * GIF_TILE_STRIDE}px`;
     button.disabled = gifRefreshing || selectingPerson;
-    button.setAttribute('aria-label', `Go to frame ${index + 1}`);
-    thumbnail.width = 62; thumbnail.height = 48; thumbnail.setAttribute('aria-hidden', 'true');
+    thumbnail.width = GIF_THUMB_WIDTH; thumbnail.height = GIF_THUMB_HEIGHT; thumbnail.setAttribute('aria-hidden', 'true');
     label.textContent = String(index + 1);
     button.append(thumbnail, label);
+    drawGifThumbnail(button, index);
     button.addEventListener('click', () => {
       if (gifPlaybackState !== 'stopped') stopGifPlayback(false);
       showGifFrame(index, 'frame');
     });
     button.addEventListener('keydown', event => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -gifTileColumnsCount, ArrowDown: gifTileColumnsCount };
+      if (!(event.key in offsets)) return;
       event.preventDefault();
-      const target = Math.max(0, Math.min(gif.frames.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)));
+      const target = Math.max(0, Math.min(gif.frames.length - 1, index + offsets[event.key]));
       revealGifTile(target);
       track.querySelector(`button[data-frame="${target}"]`)?.focus();
     });
     track.append(button);
   }
   updateGifTileSelection();
-  queueGifThumbnails();
+  ensureGifThumbnails();
 }
-function queueGifThumbnails() {
-  gifTileToken++; clearTimeout(gifTileTimer);
-  if (!gif || $('gif-filmstrip').hidden) return;
+function ensureGifThumbnails() {
+  if (!gif || gifPlaybackState !== 'stopped') return;
+  let missing = gifTileStart;
+  while (missing < gifTileEnd && gifThumbnails.has(missing)) missing++;
+  if (missing >= gifTileEnd) return;
+  if (!gifTileJob || missing < gifTileJob.start || missing >= gifTileJob.end ||
+      missing > gifTileJob.progress + gifTileColumnsCount * 3) queueGifThumbnails(missing);
+}
+function queueGifThumbnails(start = 0) {
+  gifTileToken++; clearTimeout(gifTileTimer); gifTileJob = null;
+  if (!gif) return;
   if (gifPlaybackState !== 'stopped') { $('gif-tiles-status').textContent = 'Previews paused during playback'; return; }
-  $('gif-tiles-status').textContent = 'Updating previews...';
+  if (gifThumbnails.size === gif.frames.length) {
+    $('gif-tiles-status').textContent = [...gifThumbnails.values()].some(entry => entry.unresolved) ? 'Some frames need person selection.' : '';
+    return;
+  }
+  const job = { start, end: Math.min(gif.frames.length, start + GIF_THUMB_CACHE_LIMIT), progress: start };
+  gifTileJob = job;
+  $('gif-tiles-status').textContent = 'Preparing previews...';
   gifTileTimer = setTimeout(() => {
-    if (drawing) { queueGifThumbnails(); return; }
-    updateGifThumbnails(gifTileToken);
+    if (drawing) { queueGifThumbnails(start); return; }
+    updateGifThumbnails(gifTileToken, job);
   }, 250);
 }
-async function updateGifThumbnails(token) {
-  const animation = gif, version = editVersion, currentLoad = loadId, start = gifTileStart, end = gifTileEnd;
+async function updateGifThumbnails(token, job) {
+  const animation = gif, version = editVersion, currentLoad = loadId;
   const current = () => token === gifTileToken && gif === animation && version === editVersion &&
-    currentLoad === loadId && gifPlaybackState === 'stopped' && !$('gif-filmstrip').hidden;
+    currentLoad === loadId && gifPlaybackState === 'stopped';
   try {
     const codec = await getGifModule();
     const source = document.createElement('canvas'); source.width = animation.width; source.height = animation.height;
-    const sourceCtx = source.getContext('2d');
-    let index = 0, missing = false;
+    const sourceCtx = source.getContext('2d'), thumb = document.createElement('canvas');
+    thumb.width = GIF_THUMB_WIDTH; thumb.height = GIF_THUMB_HEIGHT;
+    const thumbCtx = thumb.getContext('2d', { willReadFrequently: true });
+    let index = 0;
     for (const frame of codec.gifFrames(animation)) {
       if (!current()) return;
-      if (index >= end) break;
-      if (index >= start) {
+      if (index >= job.end) break;
+      if (index >= job.start && !gifThumbnails.has(index)) {
         const edits = gifFrameActions[index] || [];
         const selection = await codec.createGifMask(frame, { mode: gifMode, actions: gifActions, frameActions: edits, selectPerson });
         if (!current()) return;
         const unresolved = codec.unresolvedGifPerson(frame, selection, edits);
-        missing ||= unresolved;
         codec.applyGifMask(frame.data, selection.mask);
         sourceCtx.putImageData(new ImageData(frame.data, frame.width, frame.height), 0, 0);
-        const button = $('gif-tiles-track').children[index - start], thumb = button.querySelector('canvas'), thumbCtx = thumb.getContext('2d');
         const scale = Math.min(thumb.width / frame.width, thumb.height / frame.height);
         const width = frame.width * scale, height = frame.height * scale;
         thumbCtx.clearRect(0, 0, thumb.width, thumb.height);
         thumbCtx.drawImage(source, (thumb.width - width) / 2, (thumb.height - height) / 2, width, height);
-        button.title = unresolved ? `Frame ${index + 1}: no person detected` : `Frame ${index + 1}`;
-        button.setAttribute('aria-label', unresolved ? `Go to frame ${index + 1}, no person detected` : `Go to frame ${index + 1}`);
+        gifThumbnails.set(index, { image: thumbCtx.getImageData(0, 0, thumb.width, thumb.height), unresolved });
+        if (gifThumbnails.size > GIF_THUMB_CACHE_LIMIT) {
+          for (const key of gifThumbnails.keys()) {
+            if ($('gif-filmstrip').hidden || key < gifTileStart || key >= gifTileEnd) {
+              gifThumbnails.delete(key); break;
+            }
+          }
+        }
+        const button = $('gif-tiles-track').querySelector(`button[data-frame="${index}"]`);
+        if (button) drawGifThumbnail(button, index);
       }
       index++;
+      job.progress = Math.max(job.start, index);
       if (index % 5 === 0) await new Promise(resolve => setTimeout(resolve, 0));
     }
-    if (current()) $('gif-tiles-status').textContent = missing ? 'Some frames need person selection.' : '';
+    if (current()) {
+      gifTileJob = null;
+      if (job.start && animation.frames.length <= GIF_THUMB_CACHE_LIMIT && gifThumbnails.size < animation.frames.length) {
+        queueGifThumbnails(); return;
+      }
+      $('gif-tiles-status').textContent = [...gifThumbnails.values()].some(entry => entry.unresolved) ? 'Some frames need person selection.' : '';
+      if (!$('gif-filmstrip').hidden) ensureGifThumbnails();
+    }
   } catch (error) {
     console.error('GIF frame previews failed:', error);
-    if (current()) $('gif-tiles-status').textContent = 'Could not load frame previews.';
+    if (current()) { gifTileJob = null; $('gif-tiles-status').textContent = 'Could not load frame previews.'; }
   }
 }
 function stopGifPlayback(navigate = true) {
@@ -235,7 +292,7 @@ async function startGifPlayback() {
   const current = () => token === gifPlaybackToken && gif === animation && version === editVersion && currentLoad === loadId;
   gifPlaybackState = 'preparing';
   gifPlaybackIndex = animation.repeat !== 0 && gifFrame === animation.frames.length - 1 ? 0 : gifFrame;
-  gifTileToken++; clearTimeout(gifTileTimer);
+  gifTileToken++; clearTimeout(gifTileTimer); gifTileJob = null;
   $('gif-tiles-status').textContent = 'Preparing playback...'; updateGifControls();
   try {
     const codec = await getGifModule(), frames = [];
@@ -342,12 +399,12 @@ async function loadFile(file) {
     if (!width || !height || width * height > 12000000) { message('Please use an image smaller than 12 megapixels.'); return; }
     finishStroke();
     gifRequest++; gifRefreshing = false; gifFrameValid = true;
-    gifTileToken++; clearTimeout(gifTileTimer);
-    gifTileStart = gifTileEnd = -1; $('gif-tiles-track').replaceChildren(); $('gif-tiles').scrollLeft = 0;
+    gifTileToken++; clearTimeout(gifTileTimer); gifTileJob = null; gifThumbnails.clear();
+    gifTileStart = gifTileEnd = -1; gifTileColumnsCount = 0; $('gif-tiles-track').replaceChildren(); $('gif-tiles').scrollTop = 0;
     $('gif-filmstrip').hidden = true; $('gif-toggle-frames').textContent = 'Show frames';
     $('gif-toggle-frames').setAttribute('aria-expanded', 'false');
     gif = animation ?? null; gifMode = 'all'; gifActions = [];
-    $('gif-tiles-track').style.width = `${gif ? gif.frames.length * GIF_TILE_STRIDE : 0}px`;
+    $('gif-tiles-track').style.height = '0px';
     gifFrame = 0; gifFrameImage = firstFrame ?? null; gifFrameActions = {}; gifScope = 'all';
     canvas.width = maskCanvas.width = width; canvas.height = maskCanvas.height = height;
     if (gif) original = new ImageData(firstFrame.data, width, height);
@@ -365,6 +422,7 @@ async function loadFile(file) {
     $('empty-state').hidden = true; $('canvas-wrap').hidden = false;
     $('hint').textContent = currentHint(); updateGifControls();
     render();
+    if (gif) queueGifThumbnails();
   } catch (error) {
     console.error('Image load failed:', error);
     if (id === loadId) message(error.message?.startsWith('GIF is too large') ? error.message : 'Could not open this image. Try a different file.');
@@ -384,7 +442,7 @@ $('gif-toggle-frames').addEventListener('click', () => {
   $('gif-toggle-frames').textContent = show ? 'Hide frames' : 'Show frames';
   $('gif-toggle-frames').setAttribute('aria-expanded', String(show));
   if (show) revealGifTile(gifPlaybackState === 'playing' ? gifPlaybackIndex : gifFrame);
-  else { gifTileToken++; clearTimeout(gifTileTimer); gifTileStart = gifTileEnd = -1; }
+  else gifTileStart = gifTileEnd = -1;
 });
 $('gif-tiles').addEventListener('scroll', renderGifTileWindow);
 new ResizeObserver(renderGifTileWindow).observe($('gif-tiles'));
@@ -477,8 +535,8 @@ canvas.addEventListener('pointermove', event => {
   }
 });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, finishStroke);
-function undo() { if (gifRefreshing || (gif && (selectingPerson || gifPlaybackState !== 'stopped')) || !history.canUndo) return; finishStroke(); history.undo(); editVersion++; updateHistoryButtons(); if (gif) { queueGifThumbnails(); showGifFrame(gifFrame); } else scheduleRender(); }
-function redo() { if (gifRefreshing || (gif && (selectingPerson || gifPlaybackState !== 'stopped')) || !history.canRedo) return; finishStroke(); history.redo(); editVersion++; updateHistoryButtons(); if (gif) { queueGifThumbnails(); showGifFrame(gifFrame); } else scheduleRender(); }
+function undo() { if (gifRefreshing || (gif && (selectingPerson || gifPlaybackState !== 'stopped')) || !history.canUndo) return; finishStroke(); history.undo(); editVersion++; updateHistoryButtons(); if (gif) { invalidateGifThumbnails(); queueGifThumbnails(); showGifFrame(gifFrame); } else scheduleRender(); }
+function redo() { if (gifRefreshing || (gif && (selectingPerson || gifPlaybackState !== 'stopped')) || !history.canRedo) return; finishStroke(); history.redo(); editVersion++; updateHistoryButtons(); if (gif) { invalidateGifThumbnails(); queueGifThumbnails(); showGifFrame(gifFrame); } else scheduleRender(); }
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('select-all').addEventListener('click', () => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import gifenc from 'gifenc';
 import { readGif, gifFrames, encodeGif, applyGifMask } from './gif-processing.mjs';
 import { gifPlaybackDelay, nextGifPlaybackFrame } from './gif-playback.mjs';
-import { gifTileWindow } from './gif-filmstrip.mjs';
+import { gifTileColumns, gifTileWindow } from './gif-filmstrip.mjs';
 
 function animation(repeat = 3) {
   const encoder = gifenc.GIFEncoder();
@@ -40,11 +40,12 @@ test('playback respects frame delays, finite repeats, and infinite loops', () =>
   assert.deepEqual(nextGifPlaybackFrame(1, 2, 5, 0), { index: 0, repeats: 6 });
 });
 
-test('frame strip renders a bounded window while scrolling across all frames', () => {
-  assert.deepEqual(gifTileWindow(1000, 0, 158), { start: 0, end: 6 });
-  assert.deepEqual(gifTileWindow(1000, 7900, 158), { start: 96, end: 106 });
-  assert.deepEqual(gifTileWindow(1000, 78842, 158), { start: 994, end: 1000 });
-  assert.deepEqual(gifTileWindow(10, 7900, 158), { start: 10, end: 10 });
+test('frame grid renders a bounded window of rows across scrolling and resizing', () => {
+  assert.equal(gifTileColumns(230), 3);
+  assert.equal(gifTileColumns(71), 1);
+  assert.deepEqual(gifTileWindow(1000, 0, 158, 3), { start: 0, end: 12 });
+  assert.deepEqual(gifTileWindow(1000, 790, 158, 3), { start: 24, end: 42 });
+  assert.deepEqual(gifTileWindow(10, 7900, 158, 3), { start: 10, end: 10 });
 });
 
 test('reapplies picker points independently and preserves animation timing and loop count', async () => {
